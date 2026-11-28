@@ -46,6 +46,10 @@ export class Client {
     this.unwanted = 0;
     // The kind of the guide at the last step: "open", "pile", "nest" or null.
     this.guideKind = null;
+    // The time of the last move of the body, and a function for a log of the food that the
+    // body took while its guide did not show the pile.
+    this.movedAt = 0;
+    this.onUnwanted = null;
     this.socket = new Socket(`${BASE}/socket`, { transport: WebSocket });
     this.socket.connect();
     const secret = Array.from({ length: 24 }, () => "abcdefghijklmnopqrstuvwxyz0123456789"[Math.floor(Math.random() * 36)]).join("");
@@ -102,7 +106,10 @@ export class Client {
     player.send(now);
     if (this.carrying && !world.me.carry) this.trips++;
     // The body took food: the guide before it must show a pile.
-    if (!this.carrying && world.me.carry && this.guideKind !== "pile") this.unwanted++;
+    if (!this.carrying && world.me.carry && this.guideKind !== "pile") {
+      this.unwanted++;
+      if (this.onUnwanted) this.onUnwanted({ label: this.label, guide: this.guideKind, still: (now - this.movedAt) / 1000, spare: world.spare, players: world.players.size, last: player.last });
+    }
     this.carrying = world.me.carry;
     this.guideKind = player.current ? player.current.kind : null;
   }
@@ -114,6 +121,7 @@ export class Client {
     const me = world.me;
     const moved = this.last === null || Math.hypot(me.x - this.last[0], me.z - this.last[1]) > 0.03;
     this.last = [me.x, me.z];
+    if (moved) this.movedAt = now;
     const view = this.view(now);
     // A time with no guide and no bright button.
     if (!player.current && !view.lock && now - this.script.started > 6500) {
@@ -147,6 +155,9 @@ export async function run(count, minutes, log = console.log, options = {}) {
   // The longest time with no lock of any client while the colony has 10 spare bodies or
   // more (plan 0005, play test 2).
   const gap = { from: performance.now(), longest: 0, at: 0, locks: 0 };
+  for (const client of clients) {
+    client.onUnwanted = (event) => log("food with no guide to the pile", JSON.stringify({ ...event, seconds: Math.round((performance.now() - start) / 1000) }));
+  }
   clients[0].onRecord = (record) => {
     const seconds = Math.round((performance.now() - start) / 1000);
     crossings.push({ river: record.id, seconds, bodies: record.bodies, best: record.best, width: record.width, left: record.left, size: record.size, spare: clients[0].world.spare });

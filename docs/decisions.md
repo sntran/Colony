@@ -744,5 +744,82 @@ These are the decisions that the plan does not make. The plan is
 202. **Play test 5 compares the story with no walks.** The walks on the bodies are a live
      number, and the two pages ask for the story at two moments.
 203. **The screenshots of lands 5 to 8 and of a story of 10 rivers** use a world from
-     `scripts/make_long_world.exs`: 6 players lock fast, with no walk. The other screenshots
-     come from play.
+     `scripts/make_long_world.exs`: 6 players lock fast, with no walk. The other
+     screenshots come from play.
+
+## Plan 0005: Fair food and safe names
+
+### Food only on purpose
+
+204. **A body stands on a pile** when it stays 0.75 cells or less from the center of the
+     pile (the distance of a touch). It takes food after 1 second (`stand_seconds`, 10
+     ticks). A body that goes out of that distance starts again at 0.
+205. **The guide case.** At the tick when the body touches a pile, the server makes the
+     guide of the player with the rules of `Colony.Guide`. If the guide shows that pile,
+     the body takes food at once. The page can show an other target for one moment, when
+     the number of spare bodies changes: then the body takes food also.
+206. **The ring** is white on a dark track, as the ring of the button of a body that rests.
+     It shows only while the guide does not show the pile: with the guide on the pile, the
+     body takes food at once.
+207. **The way of the guide goes across piles now.** Decision 176 is not true any more: a
+     body that walks across a pile takes nothing, thus the way does not go around it.
+208. **A helper in rule 4 goes to the nest** and waits there.
+
+### Rule 4
+
+209. **Rule 4 shows the nest** with a mark and the arrow, as rule 1. The guide has the
+     flag `wait`. The button shows "wait" for rule 4 only when the colony has a spare
+     body. With no spare body, the button shows the body sign with 0: it is first in the
+     table of plan 0004, section 4.7.
+
+### Names
+
+210. **The lists of words** are in `lib/colony/names.ex`: 24 words, 20 words and the
+     numbers 10 to 99, thus 43,200 names. A new name comes from the random state of the
+     world. After 200 names that other persons have, the server takes the first free name
+     in the order of the lists.
+211. **`World.join` has no name.** The channel does not read a name from the join.
+212. **The message `name` asks for a new name only with no data** (an empty map). Each
+     other message gets "error": text, a number, or no map. The reply has the new name.
+     A second message in less than 2 seconds (`rename_seconds`) gets "error". The time of
+     the last new name of a person is not in the save file.
+213. **At a load, a name that the lists cannot make** gets a new random name. The bodies,
+     the records and the story of the person get it.
+214. **The page keeps only the secret number.** It removes the name that an older page
+     kept in local storage.
+215. **The first message has two numbers more**: the distance of a touch and the ticks to
+     stand on a pile. The page uses them for the ring.
+
+### The story of a long world
+
+216. **The story shows the known world**: from land 0 to the north end of the newest land,
+     the land of the pile across the river of the next bridge. The rivers after it do not
+     show.
+217. **The end view** has the width of the world (60 columns and 3 more) on the width of
+     the screen. The view is between the buttons at the top (64 pixels) and the top of the
+     list of the names. A finger moves the view by the same distance as the finger. The
+     wheel of a mouse also moves it.
+218. **The strip** is 20 pixels wide at the right edge, from the buttons to the list. It
+     has the lands in the colors of their seasons, the water, the bridges in light yellow,
+     and the nest as a dark dot. A white frame shows the view. A tap or a finger on the
+     strip moves the middle of the view there.
+219. **Labels that cover each other.** A label of a pile or of an old nest does not show
+     if it covers a label that is there already in the same frame.
+220. **The picture is a JPEG file.** A PNG file of the grass and the water is too large:
+     5.4 MB in plan 0004. The quality is 0.9, and 0.8 to 0.5 if the file is larger than
+     3 MB. The picture has 2 canvas pixels for each page pixel, or fewer for 4,096 pixels
+     in its length. If all the world does not fit with 1 canvas pixel for each page pixel
+     or more, the picture shows the newest 8 lands, with the strip of all the world at its
+     right side over the picture.
+
+### Tests
+
+221. **The function `freeze` of the page for the tests** also holds the ticks of the
+     server and the clock of the ring until the screenshot is made.
+222. **Play test 1 counts the food from the page**: the body gets food, and in the step
+     before, the guide of the page did not show a pile.
+223. **The player who wants to carry food** walks with the way on foot of the page to the
+     nearest pile, not with the guide, and stands there. The new player script does not
+     do this: it follows the guide.
+224. **The script that makes a long world** is `scripts/make_long_world.exs`. A `.exs` file
+     in `test/` that is not a test gives a warning in `mix test`.

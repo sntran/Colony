@@ -4,7 +4,7 @@ Colony is a multiplayer game in a browser. Each player controls one small creatu
 **body**. One body cannot cross a river. Many bodies can: a body **locks** to the edge of
 the land or to a locked body, and the locked bodies make a bridge.
 
-This repo has the fourth version of the prototype. "Colony" is a working name.
+This repo has the fifth version of the prototype. "Colony" is a working name.
 
 - **The players are the bridge.** When you lock your body, you leave it. The body stays in
   the bridge with your name. You then have the body of a **spare body** of the colony.
@@ -21,11 +21,15 @@ This repo has the fourth version of the prototype. "Colony" is a working name.
   of the bridge, with the names of its builders. The nest moves to the foot of the new
   bridge, and the next pile appears across the next river.
 - **You are the same person for always** on your device: your bodies, your food and your
-  name stay, also on a later day.
+  name stay, also on a later day. The server makes all the names: no person can put words
+  of their own into the world.
+- **Food only on purpose.** A body takes food when its guide shows the pile, or when it
+  stands on the pile for 1 second. A body that walks across a pile takes nothing.
 - All things in the world come from code. There are no model, image, sound or font files.
 
 | | Plan | Report of the tests |
 |---|---|---|
+| Fifth version | [`0005-fair-food-and-names.md`](docs/plans/0005-fair-food-and-names.md) | [`docs/playtests/0005-fair-food-and-names.md`](docs/playtests/0005-fair-food-and-names.md) |
 | Fourth version | [`0004-the-road-north.md`](docs/plans/0004-the-road-north.md) | [`docs/playtests/0004-the-road-north.md`](docs/playtests/0004-the-road-north.md) |
 | Third version | [`0003-the-crossing.md`](docs/plans/0003-the-crossing.md) | [`docs/playtests/0003-the-crossing.md`](docs/playtests/0003-the-crossing.md) |
 | Second version | [`0002-players-are-the-bridge.md`](docs/plans/0002-players-are-the-bridge.md) | [`docs/playtests/0002-players-are-the-bridge.md`](docs/playtests/0002-players-are-the-bridge.md) |
@@ -33,7 +37,8 @@ This repo has the fourth version of the prototype. "Colony" is a working name.
 
 The decisions that the plans do not make are in [`docs/decisions.md`](docs/decisions.md).
 The rules of the versions before are on the branches `feat/0001-first-prototype`,
-`feat/0002-players-are-the-bridge` and `feat/0003-the-crossing`.
+`feat/0002-players-are-the-bridge`, `feat/0003-the-crossing` and
+`feat/0004-the-road-north`.
 
 ## Start
 
@@ -75,9 +80,9 @@ The workflow file is on the branch `main`: GitHub starts a workflow by hand only
 default branch. The game comes from the branch that you give.
 
 1. On GitHub, open "Actions", then "Play session", then "Run workflow".
-2. Set the branch that has the game (the default is `feat/0004-the-road-north`), the
-   minutes (60 by default, 120 at most) and the number of helpers. The game does not use
-   the number of workers: the config has the carriers and the spare bodies.
+2. Set the branch that has the game (the default is `feat/0005-fair-food-and-names`), the
+   minutes (60 by default, 120 at most) and the number of helpers. The config has the
+   carriers and the spare bodies.
 3. Open the summary of the job. After about one minute and a half it has two addresses:
    the game and the story. Give the address of the game to the players.
 4. At the end, the artifact of the run has the world file, the records of the bridges and
@@ -98,7 +103,9 @@ MINUTES=30 HELPERS=2 sh scripts/play_session.sh
 | Lock | Space | The button with the two bodies that hold each other |
 | Name, time and count of a locked body | Click the body | Tap the body |
 | Your panel: your color, your name, your bodies, your food and the walks on your bodies | Click your name | Tap your name |
-| A new random name | Click the button with the two arrows in your panel | Tap the button with the two arrows in your panel |
+| A new random name from the server | Click the button with the two arrows in your panel | Tap the button with the two arrows in your panel |
+| Food when the guide does not show a pile | Stand on the pile for 1 second | Stand on the pile for 1 second |
+| The end of the story: move the view | The wheel of the mouse, or the strip at the right edge | One finger on the world, or a tap on the strip at the right edge |
 | The story | Click the button with the bridge sign | Tap the button with the bridge sign |
 | Sound on and off | Click the button with the speaker sign | Tap the button with the speaker sign |
 
@@ -108,7 +115,7 @@ the way on foot, with the sign of the target.
 
 - **The guide** takes the first rule that applies: you carry food: the nest. The colony
   has a spare body: the nearest open cell. A pile with food that you can walk to: the
-  nearest pile. Nothing: the button shows "wait".
+  nearest pile. Nothing to do: the nest, where the next spare body comes out.
 - **Share the work.** If the colony has fewer spare bodies than players and your last act
   was a lock, the pile comes before the open cell. After you bring food, the open cell
   comes first again. A player alone always has the open cell first.
@@ -124,8 +131,10 @@ the way on foot, with the sign of the target.
   body: the nearest spare body. The camera follows the light.
 - **The top of the screen** shows the number of spare bodies and the food at the nest.
   5 units of food make 1 spare body.
-- **Carry food.** Go to a pile that you can walk to. Your body takes 10 units. At the
-  nest, the units go into the nest, and the new spare bodies come out.
+- **Carry food.** When the guide shows a pile, go to it: your body takes 10 units when it
+  touches the pile. When the guide shows something else and you want food, stand on the
+  pile: a white ring around your body fills in 1 second, then your body takes the food. At
+  the nest, the units go into the nest, and the new spare bodies come out.
 - **A pile** pays for the next bridge. Until the crossing to its land, it loses 1 unit each
   second, down to its least number: its number is red. Thus a fast bridge gives more food.
 - **The crossing.** The camera shows the full bridge, and the song of the bridge plays.
@@ -134,8 +143,11 @@ the way on foot, with the sign of the target.
   nest moves to the foot of the new bridge, the carriers carry white eggs there, and the
   old nest stays as a mark with the number of its land. The story button flashes.
 - **The story** shows all the locked bodies again in the order of their times, then the
-  full world from above with the names, their bodies, their food and the walks on their
-  bodies. A button saves that picture as a PNG file. The picture of a long world is tall.
+  world from above with the full width of the screen, from the newest land, with the
+  names, their bodies, their food and the walks on their bodies. One finger moves the
+  view. A thin strip at the right edge shows all the world: a tap on it moves the view
+  there. A button saves a picture as a JPEG file of 3 MB or less. For a long world, the
+  picture shows the newest 8 lands with the strip of all the world.
 - **The world stops** when no player is in it. A page that only looks is not a player.
 
 A **helper** is a body that the server controls with the rules of a player. It is grey,
@@ -210,26 +222,24 @@ mix colony.table --runs 200
 mix test
 ```
 
-The tests run the world with no browser. They show the results that the plan asks for:
+The tests run the world with no browser. They show the results of plan 0005 and of plan
+0004:
 
-1. Twenty bodies lock as fast as the rules permit for 5 minutes. The carriers never
-   decrease, and food comes to the nest all the time while a pile has food.
-2. The nest moves at each crossing. The carriers and the spare bodies get to the new
-   place. A player with food brings it to the new nest.
-3. The sizes and the least units of the piles, from the table of the bridges.
-4. With no player, the world does not change in 10 minutes. With a page that only looks,
-   the same.
-5. The order of the rules of the guide, and the rule "share the work". The guide of the
-   page is the same as the guide of the server.
-6. A player with food cannot lock.
-7. For 20 seeds and 20 rivers: the widths, no way around a river, and a pile and a start
-   of a bridge for each river.
-8. The table of the bridges for each width from 5 to 27: no run stops.
-9. A new name changes all the bodies of the player. A second join with the same secret
-   number is the same person.
-10. Save and load keep the nest, the old nests, the two kinds of workers, the players and
-    their numbers.
-11. The world obeys its contracts: see "Contracts" below.
+1. A body whose guide shows an open cell walks across a pile: it takes no food
+   (`test/food_test.exs`).
+2. A body stands on a pile for 1 second: it takes food. For 0.9 seconds: no food.
+3. A body whose guide shows the pile touches the pile: it takes food.
+4. A join with a name: the server does not use it. A `name` message with text gets
+   "error". A `name` message with no text gives a new name from the lists to all the
+   bodies. A second message in 1 second does not change the name (`test/person_test.exs`,
+   `test/channel_test.exs`).
+5. 1,000 new persons get 1,000 different names.
+6. A save with a name that the lists cannot make: after the load, the person and the
+   bodies have a name from the lists.
+7. Rule 4 of the guide shows the nest (`test/guide_test.exs`).
+8. The tests of plan 0004: the carriers and the food, the nest that moves, the piles, the
+   world that stops with no player, the guide, a player with food cannot lock, 20 seeds
+   with 20 rivers, the table of the bridges, the save, and the contracts.
 
 ### Contracts
 
@@ -275,13 +285,12 @@ node test/play/fast.mjs 20 10 2027     # 20 fast clients for 10 minutes, seed 20
 
 | Test | What it does |
 |---|---|
-| `slow` | One slow new player for 15 minutes (play test 1). |
+| `slow` | One slow new player for 10 minutes: food only on purpose, and no long time with no lock (plan 0005, play test 1). |
 | `fast.mjs` | 1, 5 or 20 fast new players with no browser for 10 minutes (play test 2). |
-| `deadscreen` | 4 carriers, 3 spare bodies and one fast player for 3 minutes (play test 3). |
-| `bodies` | A player locks 5 bodies, takes a new name and loads the page again (play test 4). |
-| `two` | Two browsers: the same records, the same story and the same marks (play test 5). |
-| `longworld` | 20 fast clients for 20 minutes, then a browser opens the game and the story (play test 6). |
-| `shots` | The screenshots of the report. |
+| `carry` | A player who wants to carry food stands on a pile (play test 3). |
+| `names` | A changed page sends a name with text; a new name and a second browser (play test 4). |
+| `longstory` | The story of a world with 35 crossings: the end view and the picture (play test 5). |
+| `deadscreen`, `bodies`, `two`, `longworld`, `shots` | The tests of plan 0004. |
 
 `SEEDS=2027,11,42` sets the seeds. The browser tests run in Chromium at 390 x 844, with
 real touch events: one thumb stays on the stick while the other thumb taps the button.
