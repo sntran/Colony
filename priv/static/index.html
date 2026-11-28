@@ -143,6 +143,7 @@
   #storyCount .sign { width: 20px; height: 20px; }
   #storyButton.news { animation: news 1s ease-in-out 7; }
   @keyframes news { 50% { background: rgba(255, 205, 90, 0.9); box-shadow: 0 0 0 5px rgba(255, 220, 120, 0.45); } }
+  #storyStrip { position: fixed; inset: auto; left: auto; bottom: auto; right: calc(4px + env(safe-area-inset-right)); width: 20px; z-index: 6; touch-action: none; border-radius: 4px; }
   #storyEnd { position: fixed; left: 0; right: 0; bottom: 0; max-height: 38%; overflow-y: auto; -webkit-overflow-scrolling: touch; touch-action: pan-y; overscroll-behavior: contain; background: linear-gradient(rgba(14, 22, 19, 0), rgba(14, 22, 19, 0.88) 26px); padding: 34px 14px calc(12px + env(safe-area-inset-bottom)); z-index: 5; animation: show2 0.6s ease-out; }
   @keyframes show2 { from { opacity: 0; } }
   #storyHead { display: flex; align-items: center; gap: 14px; font-weight: 700; font-size: 16px; font-variant-numeric: tabular-nums; margin: 0 auto 8px; max-width: 420px; }
@@ -191,6 +192,7 @@
   <button id="storyAgain" type="button" data-sign="again" hidden></button>
   <button id="storyClose" type="button" data-sign="close"></button>
 </div>
+<canvas id="storyStrip" hidden></canvas>
 <div id="storyEnd" hidden>
   <div id="storyHead"></div>
   <ul id="storyNames"></ul>

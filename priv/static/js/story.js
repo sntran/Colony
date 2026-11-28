@@ -1,18 +1,24 @@
 // The story of the colony: all the locked bodies appear in the order of their times, from
-// the nest to the north. At the end, the page shows the full world from above, with the
-// names. A button saves that picture. The picture of a long world is taller: the page
-// draws it in parts, from the north to the south.
+// the nest to the north. At the end, the page shows the world from above with the full
+// width of the screen, from the newest land. One finger moves the view to the south and
+// back. A thin strip at the right edge shows all the world. A button saves a picture: all
+// the world, or for a long world the newest 8 lands with the strip of all the world.
 
 import { ROW_STEP } from "./hex.js";
 import { colorOf, cssColor, HELPER_COLOR } from "./names.js";
+import { SEASONS, seasonOf } from "./geometry.js";
 
 // The story takes 0.25 seconds for each body: 6 seconds at the least and 40 at the most.
 const LEAST_SECONDS = 6;
 const MOST_SECONDS = 40;
 const SECONDS_EACH_LOCK = 0.25;
-// A long picture has about this many pixels in its length, but not less than one canvas
-// pixel for each page pixel.
-const PICTURE_MOST = 6000;
+// The picture has this many pixels in its length at the most, and this many bytes.
+const PICTURE_HIGH = 4096;
+const PICTURE_BYTES = 3 * 1024 * 1024;
+// A long world: the picture shows the newest lands, this many.
+const PICTURE_LANDS = 8;
+// The end view: the buttons are this many pixels at the top of the screen.
+const VIEW_TOP = 64;
 // The camera goes from the play view to the view from above in this many seconds.
 const TURN_SECONDS = 2.2;
 const NAME_SECONDS = 2.6;
@@ -35,6 +41,9 @@ export class Story {
     this.onChange = () => {};
     // How many times the story played to its end. A test reads it.
     this.plays = 0;
+    // The end view: the z of the camera, or null before the end.
+    this.view = null;
+    this.strip = null;
     // The order of the bodies that appeared in the last play. A test reads it.
     this.order = [];
   }
@@ -80,6 +89,7 @@ export class Story {
     this.shown = 0;
     this.order = [];
     this.labels = [];
+    this.view = null;
     this.locks = [...this.world.locked.values()].sort((a, b) => a.n - b.n);
     this.seconds = Math.max(LEAST_SECONDS, Math.min(MOST_SECONDS, this.locks.length * SECONDS_EACH_LOCK));
     this.named = new Set();
@@ -168,8 +178,9 @@ export class Story {
         this.onChange();
       }
     } else {
-      // The full world from above. The north is up.
-      const to = this.above();
+      // The world from above, with the full width of the screen. The north is up.
+      if (this.view === null) this.startView();
+      const to = this.endCamera();
       const part = smooth(Math.min(1, (this.time - this.endTime) / TURN_SECONDS));
       for (const name of ["x", "z", "turn", "height", "distance", "fov"]) camera[name] = mix(this.from[name], to[name], part);
       camera.far = to.far;
@@ -179,129 +190,240 @@ export class Story {
   // A ring on the water where a body appears. The page gives this function.
   wave() {}
 
-  // The camera that shows the full world from above. On a tall screen, the world is at
-  // the top, above the list of the names: the list can cover 38 percent of the screen.
-  above() {
-    const grid = this.world.grid;
-    const width = grid.width + 3;
-    const north = (grid.rows - 1) * ROW_STEP + 2.5;
-    const south = -2.5;
-    const aspect = this.canvas.clientWidth / this.canvas.clientHeight;
-    const fov = (26 * Math.PI) / 180;
-    const tan = Math.tan(fov / 2);
-    // The world must be in the picture in its length and in its width.
-    const height = Math.max((north - south) / 2 / tan / 0.54, width / 2 / (tan * aspect) / 0.98);
-    // The distance in the world for the height of the screen, and for the buttons at the top.
-    const seen = 2 * height * tan;
-    const top = (64 / this.canvas.clientHeight) * seen;
-    const z = Math.min((north + south) / 2, north + top - seen / 2);
-    return { x: (grid.width - 0.5) / 2, z, turn: 0, height, distance: 0.01, fov, far: Math.max(600, height * 1.3 + 50) };
+  // The world that the story shows: from the south edge to the north end of the newest
+  // land, the land of the pile across the river of the next bridge. The rivers after it
+  // do not show. Returns { south, north, newest } with the z of the edges.
+  known() {
+    const world = this.world;
+    const grid = world.grid;
+    const newest = Math.max(0, Math.min(world.stage, grid.rivers.length));
+    const end = newest < grid.rivers.length ? grid.rivers[newest].start : grid.rows;
+    return { south: -2.5, north: (end - 1) * ROW_STEP + 1.5, newest };
   }
 
-  // The cameras for the picture of the world, from the north to the south. Each camera
-  // looks down at one part of the world with the full width of the world on the screen.
-  // A short world has one part. Returns { cameras, length, north, south }: `length` is the
-  // part of the world along its length in each picture of the screen.
-  parts() {
+  // The z of the south edge of land `k`: the north edge of river `k` where it is narrow.
+  landSouth(k) {
+    if (k <= 0) return -2.5;
+    const river = this.world.grid.rivers[k - 1];
+    return (river.start + Math.min(...river.widths)) * ROW_STEP - 0.5;
+  }
+
+  // The camera from above that shows the full width of the world on the screen. Returns
+  // { height, length, fov, far }: `length` is the part of the world along its length on
+  // the height of the screen.
+  lens() {
     const grid = this.world.grid;
     const width = grid.width + 3;
-    const north = (grid.rows - 1) * ROW_STEP + 2.5;
-    const south = -2.5;
     const aspect = this.canvas.clientWidth / this.canvas.clientHeight;
     const fov = (26 * Math.PI) / 180;
     const tan = Math.tan(fov / 2);
-    const height = width / 2 / (tan * aspect) / 0.98;
-    const length = 2 * height * tan;
-    const count = Math.ceil((north - south) / length);
-    const far = height * 1.3 + 50;
-    // A short world: one camera at the middle of the world.
-    if (count <= 1) return { cameras: [{ x: (grid.width - 0.5) / 2, z: (north + south) / 2, turn: 0, height, distance: 0.01, fov, far }], length, north, south };
-    const cameras = [];
-    for (let i = 0; i < count; i++) {
-      cameras.push({ x: (grid.width - 0.5) / 2, z: north - length * (i + 0.5), turn: 0, height, distance: 0.01, fov, far });
+    const height = width / 2 / (tan * aspect);
+    return { height, length: 2 * height * tan, fov, far: height * 1.3 + 50 };
+  }
+
+  // The page gives the top of the list of the names, in page pixels.
+  listTop() {
+    return this.canvas.clientHeight * 0.62;
+  }
+
+  // The part of the world that the end view shows above the list: { top, bottom } in z.
+  viewArea() {
+    const { length } = this.lens();
+    const h = this.canvas.clientHeight;
+    const bottom = Math.max(VIEW_TOP + 40, this.listTop());
+    return { top: this.view + length * (0.5 - VIEW_TOP / h), bottom: this.view + length * (0.5 - bottom / h) };
+  }
+
+  // The end view starts at the newest land: its north end is at the top of the view.
+  startView() {
+    const { north } = this.known();
+    const { length } = this.lens();
+    this.view = north + 1 - length * (0.5 - VIEW_TOP / this.canvas.clientHeight);
+    this.clampView();
+  }
+
+  // The view does not go past the ends of the world.
+  clampView() {
+    const { south, north } = this.known();
+    const area = this.viewArea();
+    const span = area.top - area.bottom;
+    if (span >= north - south + 2) {
+      this.view += north + 1 - area.top;
+    } else if (area.top > north + 1) {
+      this.view -= area.top - (north + 1);
+    } else if (area.bottom < south - 1) {
+      this.view += south - 1 - area.bottom;
     }
-    return { cameras, length, north, south };
   }
 
-  // The part of the canvas that has the world, in canvas pixels: [x, y, width, height].
-  frame() {
-    const grid = this.world.grid;
-    const scale = this.canvas.width / this.canvas.clientWidth;
-    const a = this.renderer.project(grid.width + 1, 0, (grid.rows - 1) * ROW_STEP + 2.5);
-    const b = this.renderer.project(-1.5, 0, -2.5);
-    if (!a || !b) return [0, 0, this.canvas.width, this.canvas.height];
-    const x = Math.max(0, Math.round(Math.min(a[0], b[0]) * scale));
-    const y = Math.max(0, Math.round(Math.min(a[1], b[1]) * scale));
-    const right = Math.min(this.canvas.width, Math.round(Math.max(a[0], b[0]) * scale));
-    const bottom = Math.min(this.canvas.height, Math.round(Math.max(a[1], b[1]) * scale));
-    return [x, y, right - x, bottom - y];
+  // One finger moves the view: `dy` page pixels down moves the view to the north.
+  pan(dy) {
+    if (this.phase !== "end" || this.view === null) return;
+    this.view += (dy * this.lens().length) / this.canvas.clientHeight;
+    this.clampView();
+  }
+
+  // Moves the view: the middle of the view is at `z`.
+  moveTo(z) {
+    if (this.phase !== "end" || this.view === null) return;
+    const area = this.viewArea();
+    this.view += z - (area.top + area.bottom) / 2;
+    this.clampView();
+  }
+
+  // The camera of the end view.
+  endCamera() {
+    const { height, fov, far } = this.lens();
+    return { x: (this.world.grid.width - 0.5) / 2, z: this.view, turn: 0, height, distance: 0.01, fov, far };
+  }
+
+  // -------------------------------------------------------------------------
+  // The strip of all the world
+
+  // Draws all the known world in a thin strip, the north at the top: the lands in the
+  // colors of their seasons, the rivers, the bridges and the nests. `mark` is [top, bottom]
+  // in z: the part that the view or the picture shows.
+  drawStrip(g, x, y, w, h, mark) {
+    const world = this.world;
+    const grid = world.grid;
+    const { south, north } = this.known();
+    const key = `${w}x${h}:${world.locked.size}:${world.stage}:${world.nest}`;
+    if (!this.strip || this.strip.key !== key) {
+      const image = new ImageData(Math.max(1, Math.round(w)), Math.max(1, Math.round(h)));
+      const data = image.data;
+      const rgb = (c) => c.map((v) => Math.round(Math.max(0, Math.min(1, v)) * 255));
+      const land = SEASONS.map((season) => rgb(season.grass));
+      const water = rgb([0.16, 0.38, 0.5]);
+      const bridge = rgb([0.98, 0.88, 0.55]);
+      for (let py = 0; py < image.height; py++) {
+        const z = north - ((py + 0.5) / image.height) * (north - south);
+        const row = Math.round(z / ROW_STEP);
+        for (let px = 0; px < image.width; px++) {
+          const col = Math.min(grid.width - 1, Math.floor(((px + 0.5) / image.width) * grid.width));
+          let color;
+          if (row < 0 || row >= grid.rows) {
+            color = land[0];
+          } else {
+            const cell = row * grid.width + col;
+            if (world.locked.has(cell)) color = bridge;
+            else if (grid.kind(cell) !== 0) color = water;
+            else color = land[seasonOf(grid.land(cell))];
+          }
+          const i = (py * image.width + px) * 4;
+          data[i] = color[0];
+          data[i + 1] = color[1];
+          data[i + 2] = color[2];
+          data[i + 3] = 255;
+        }
+      }
+      const canvas = document.createElement("canvas");
+      canvas.width = image.width;
+      canvas.height = image.height;
+      canvas.getContext("2d").putImageData(image, 0, 0);
+      this.strip = { key, canvas };
+    }
+    g.save();
+    g.fillStyle = "rgba(14, 22, 19, 0.85)";
+    g.fillRect(x - 2, y - 2, w + 4, h + 4);
+    g.drawImage(this.strip.canvas, x, y, w, h);
+    // The nest: a dark dot.
+    const toY = (z) => y + ((north - z) / (north - south)) * h;
+    g.fillStyle = "#3a2614";
+    g.beginPath();
+    g.arc(x + w / 2, toY(grid.z(world.nest)), Math.max(1.5, w * 0.18), 0, 6.3);
+    g.fill();
+    if (mark) {
+      const top = Math.max(y, toY(mark[0]));
+      const bottom = Math.min(y + h, toY(mark[1]));
+      g.strokeStyle = "#fff";
+      g.lineWidth = Math.max(1.5, w * 0.12);
+      g.strokeRect(x - 1, top, w + 2, Math.max(2, bottom - top));
+    }
+    g.restore();
+  }
+
+  // The z of a point of the strip: `part` is from 0 at the top to 1 at the bottom.
+  stripZ(part) {
+    const { south, north } = this.known();
+    return north - Math.max(0, Math.min(1, part)) * (north - south);
   }
 
   // What the story does now. A test reads it.
   state() {
-    return { phase: this.phase, shown: this.shown, total: this.locks.length, seconds: this.seconds, time: this.time, plays: this.plays };
+    const view = this.phase === "end" && this.view !== null ? this.viewArea() : null;
+    return { phase: this.phase, shown: this.shown, total: this.locks.length, seconds: this.seconds, time: this.time, plays: this.plays, view, world: this.known() };
   }
 
   // -------------------------------------------------------------------------
   // The picture
 
-  // Makes the picture of the world from above as a PNG file: a promise of a Blob. The
-  // picture has the date and the names. `draw(camera, scale)` draws the world on the
-  // canvas now, with the camera and the number of canvas pixels for each page pixel.
-  picture(draw) {
+  // The part of the world in the picture and the number of canvas pixels for each page
+  // pixel: { from, to, scale, whole }. The picture has 4,096 pixels in its length at the
+  // most. If all the world does not fit with one canvas pixel for each page pixel or more,
+  // the picture shows the newest 8 lands.
+  picturePlan(bandUnits) {
+    const { south, north, newest } = this.known();
+    const { length } = this.lens();
+    const perUnit = this.canvas.clientHeight / length;
+    const band = (bandUnits * this.canvas.clientWidth) / 390;
+    const fit = (from) => (PICTURE_HIGH - 8) / ((north - from) * perUnit + band);
+    const scale = Math.min(2, fit(south));
+    if (scale >= 1) return { from: south, to: north, scale, whole: true };
+    const from = Math.max(south, this.landSouth(newest - PICTURE_LANDS + 1));
+    return { from, to: north, scale: Math.min(2, fit(from)), whole: false };
+  }
+
+  // Makes the picture of the world from above as a JPEG file: a promise of a Blob. The
+  // picture has the date, the numbers and the names. `draw(camera, scale)` draws the world
+  // on the canvas now, with the camera and the number of canvas pixels for each page pixel.
+  async picture(draw) {
     const source = this.canvas;
-    const { cameras, length, north, south } = this.parts();
-    let image;
-    let width;
-    let height;
-    if (cameras.length === 1) {
-      draw(cameras[0], 2);
-      // Only the part of the canvas that has the world goes into the picture.
-      const [left0, top0, w, h] = this.frame();
-      width = w;
-      height = h;
-      image = (g) => g.drawImage(source, left0, top0, width, height, 0, 0, width, height);
-      image.parts = null;
-    } else {
-      // A long world: one picture of the screen for each part, one below the other. The
-      // number of pixels is less for a very long world.
-      const scale = Math.max(1, Math.min(2, PICTURE_MOST / (cameras.length * source.clientHeight)));
-      const parts = document.createElement("canvas");
-      let partHeight = 0;
-      cameras.forEach((camera, index) => {
-        draw(camera, scale);
-        if (index === 0) {
-          width = source.width;
-          partHeight = source.height;
-          height = Math.round(((north - south) / length) * partHeight);
-          parts.width = width;
-          parts.height = height;
-        }
-        // The canvas has the picture only in the task that drew it.
-        parts.getContext("2d").drawImage(source, 0, index * partHeight);
-      });
-      image = (g) => g.drawImage(parts, 0, 0);
-    }
-    this.pictureParts = cameras.length;
-    const unit = width / 390;
     const names = this.names;
     // Each name shows fully, with its numbers: one column when a name or its numbers are
     // too long for two columns.
     const measure = document.createElement("canvas").getContext("2d");
-    const font = (size, weight = 600) => `${weight} ${Math.round(size * unit)}px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`;
-    measure.font = font(13, 500);
-    const numbers = (entry) => measure.measureText(`${entry.bodies}${entry.food}`).width + 36 * unit;
-    const fits = (entry) => measure.measureText(entry.name).width <= 108 * unit && numbers(entry) <= 56 * unit;
+    measure.font = `500 13px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`;
+    const fits = (entry) => measure.measureText(entry.name).width <= 108 && measure.measureText(`${entry.bodies}${entry.food}`).width + 36 <= 56;
     const columns = names.every(fits) ? 2 : 1;
     const rows = Math.ceil(names.length / columns);
-    const band = Math.round((54 + rows * 24) * unit);
+    const bandUnits = 54 + rows * 24;
+    const plan = this.picturePlan(bandUnits);
+    const { length, height: lift, fov, far } = this.lens();
+
+    // One picture of the screen for each part of the world, from the north to the south.
+    const count = Math.max(1, Math.ceil((plan.to - plan.from) / length));
+    const parts = document.createElement("canvas");
+    let width = 0;
+    let height = 0;
+    for (let index = 0; index < count; index++) {
+      const camera = { x: (this.world.grid.width - 0.5) / 2, z: plan.to - length * (index + 0.5), turn: 0, height: lift, distance: 0.01, fov, far };
+      draw(camera, plan.scale);
+      if (index === 0) {
+        width = source.width;
+        height = Math.round(((plan.to - plan.from) / length) * source.height);
+        parts.width = width;
+        parts.height = height;
+      }
+      // The canvas has the picture only in the task that drew it.
+      parts.getContext("2d").drawImage(source, 0, index * source.height);
+    }
+    this.pictureParts = count;
+    this.picturePlanUsed = plan;
+    const unit = width / 390;
+    const font = (size, weight = 600) => `${weight} ${Math.round(size * unit)}px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`;
+    const band = Math.round(bandUnits * unit);
     const out = document.createElement("canvas");
     out.width = width;
     out.height = height + band;
     const g = out.getContext("2d");
     g.fillStyle = "#16201c";
     g.fillRect(0, 0, out.width, out.height);
-    image(g);
+    g.drawImage(parts, 0, 0);
+    // A long world: the strip of all the world at the side, with a mark on the newest lands.
+    if (!plan.whole) {
+      const w = 16 * unit;
+      this.drawStrip(g, width - w - 8 * unit, 52 * unit, w, height - 60 * unit, [plan.to, plan.from]);
+    }
 
     // The name of the game and the date, on the picture.
     const start = new Date((this.info && this.info.start ? this.info.start : this.world.startTime) * 1000);
@@ -351,7 +473,15 @@ export class Story {
       this.sign(g, "food", at, y, unit * 0.8);
       this.pictureNames.push(entry.name);
     });
-    return new Promise((resolve) => out.toBlob(resolve, "image/png"));
+    // A JPEG file of 3 MB or less.
+    let blob = null;
+    for (const quality of [0.9, 0.8, 0.7, 0.6, 0.5]) {
+      blob = await new Promise((resolve) => out.toBlob(resolve, "image/jpeg", quality));
+      if (!blob || blob.size <= PICTURE_BYTES) break;
+    }
+    this.pictureSize = blob ? blob.size : 0;
+    this.picturePixels = [out.width, out.height];
+    return blob;
   }
 
   text(g, text, x, y) {
@@ -398,8 +528,8 @@ export class Story {
     const blob = await this.picture(draw);
     if (!blob) return "none";
     this.pictureSize = blob.size;
-    const name = `colony-${new Date().toISOString().slice(0, 10)}.png`;
-    const file = typeof File === "function" ? new File([blob], name, { type: "image/png" }) : null;
+    const name = `colony-${new Date().toISOString().slice(0, 10)}.jpg`;
+    const file = typeof File === "function" ? new File([blob], name, { type: "image/jpeg" }) : null;
     if (file && navigator.canShare && navigator.canShare({ files: [file] })) {
       try {
         await navigator.share({ files: [file], title: "Colony" });

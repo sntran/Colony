@@ -644,9 +644,19 @@ function moveArrow() {
 const labels = new Map();
 let labelFrame = 0;
 
-function label(key, kind, x, y, z) {
+// The places of the labels of piles and of old nests in this frame. Such a label does not
+// show if it covers an other one: { x, y } is the bottom middle of a label.
+let placed = [];
+const LABEL_SIZE = [48, 22];
+
+function label(key, kind, x, y, z, apart = false) {
   const at = renderer.project(x, y, z);
   if (!at) return null;
+  if (apart) {
+    const [w, h] = LABEL_SIZE;
+    if (placed.some((other) => Math.abs(other[0] - at[0]) < w && Math.abs(other[1] - at[1]) < h)) return null;
+    placed.push(at);
+  }
   let element = labels.get(key);
   if (!element) {
     element = document.createElement("div");
@@ -666,6 +676,7 @@ function text(element, value) {
 
 function drawLabels(now) {
   labelFrame++;
+  placed = [];
   const grid = world.grid;
   const free = !world.hideFree;
   for (const [id, other] of free ? world.players : []) {
@@ -678,16 +689,16 @@ function drawLabels(now) {
   for (const pile of world.piles.values()) {
     if (pile.units === 0 || world.time - pile.born < PILE_LIGHT_DELAY) continue;
     const loss = pile.far && world.time - pile.changed < 2.5;
-    const element = label(`f${pile.id}`, loss ? "pile loss" : "pile", grid.x(pile.cell), 1.6, grid.z(pile.cell));
+    const element = label(`f${pile.id}`, loss ? "pile loss" : "pile", grid.x(pile.cell), 1.6, grid.z(pile.cell), true);
     if (!element) continue;
     if (!element.firstChild) element.append(sign("food"), document.createElement("span"));
     text(element.lastChild, `${pile.units}`);
   }
 
-  // An old nest is a mark with the number of its land. The story does not show these
-  // numbers: in the view from above of a long world, they are on top of each other.
-  for (const old of story.running ? [] : world.oldNests) {
-    const element = label(`n${old.cell}`, "oldnest", grid.x(old.cell), 0.4, grid.z(old.cell));
+  // An old nest is a mark with the number of its land. A number that covers an other one
+  // does not show.
+  for (const old of world.oldNests) {
+    const element = label(`n${old.cell}`, "oldnest", grid.x(old.cell), 0.4, grid.z(old.cell), true);
     if (!element) continue;
     if (!element.firstChild) element.append(sign("nest"), document.createElement("span"));
     text(element.lastChild, `${old.land}`);
@@ -783,7 +794,71 @@ function drawCounts() {
 const story = new Story({ world, renderer, sound, net, canvas });
 story.wave = (body) => fx.ripple(body.x, body.z, world.time + 0.13);
 story.onChange = showStory;
+// The end view shows the world above the list of the names.
+story.listTop = () => {
+  const list = $("storyEnd");
+  return list.hidden ? canvas.clientHeight * 0.62 : list.getBoundingClientRect().top + 26;
+};
 let storyTimer = null;
+
+// The strip of all the world at the right edge of the end view. A tap on it, or a finger
+// that moves on it, moves the view there.
+const strip = $("storyStrip");
+function drawStrip() {
+  const show = story.phase === "end" && story.view !== null;
+  strip.hidden = !show;
+  if (!show) return;
+  const top = 64;
+  const bottom = Math.max(top + 60, story.listTop() - 10);
+  const scale = Math.min(2, window.devicePixelRatio || 1);
+  const width = 14;
+  const height = bottom - top;
+  strip.style.top = `${top}px`;
+  strip.style.height = `${height}px`;
+  if (strip.width !== Math.round((width + 6) * scale) || strip.height !== Math.round(height * scale)) {
+    strip.width = Math.round((width + 6) * scale);
+    strip.height = Math.round(height * scale);
+  }
+  const g = strip.getContext("2d");
+  g.setTransform(scale, 0, 0, scale, 0, 0);
+  g.clearRect(0, 0, width + 6, height);
+  const area = story.viewArea();
+  story.drawStrip(g, 3, 0, width, height, [area.top, area.bottom]);
+}
+let stripFinger = null;
+const stripTo = (event) => {
+  const box = strip.getBoundingClientRect();
+  story.moveTo(story.stripZ((event.clientY - box.top) / box.height));
+};
+strip.addEventListener("pointerdown", (event) => {
+  stripFinger = event.pointerId;
+  strip.setPointerCapture(event.pointerId);
+  stripTo(event);
+  event.preventDefault();
+});
+strip.addEventListener("pointermove", (event) => {
+  if (event.pointerId === stripFinger) stripTo(event);
+});
+strip.addEventListener("pointerup", () => (stripFinger = null));
+strip.addEventListener("pointercancel", () => (stripFinger = null));
+
+// One finger on the world moves the end view to the north and to the south.
+let viewFinger = null;
+canvas.addEventListener("pointerdown", (event) => {
+  if (story.phase !== "end") return;
+  viewFinger = { id: event.pointerId, y: event.clientY };
+});
+canvas.addEventListener("pointermove", (event) => {
+  if (!viewFinger || event.pointerId !== viewFinger.id) return;
+  story.pan(event.clientY - viewFinger.y);
+  viewFinger.y = event.clientY;
+});
+for (const name of ["pointerup", "pointercancel"]) canvas.addEventListener(name, () => (viewFinger = null));
+canvas.addEventListener("wheel", (event) => {
+  if (story.phase !== "end") return;
+  story.pan(-event.deltaY);
+  event.preventDefault();
+}, { passive: false });
 
 function showStory() {
   const end = story.phase === "end";
@@ -947,6 +1022,7 @@ function frame(now) {
     drawLabels(now);
     drawCounts();
     if (story.phase === "play") text($("storyShown"), `${story.shown} / ${story.locks.length}`);
+    drawStrip();
     // The pages that only look start with the story.
     if (look && !opened) {
       opened = true;
@@ -984,7 +1060,7 @@ window.colony = {
       reader.onload = () => resolve(reader.result);
       reader.readAsDataURL(blob);
     });
-    return { data, names: story.pictureNames, date: story.pictureDate };
+    return { data, names: story.pictureNames, date: story.pictureDate, bytes: blob.size, pixels: story.picturePixels, parts: story.pictureParts, plan: story.picturePlanUsed };
   },
   // What a person sees: the button, the body, the mark of the guide and the arrow.
   view() {

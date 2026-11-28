@@ -8,9 +8,8 @@
 #
 # Environment: MINUTES (60, 120 at most), HELPERS (0), PROBE_TRIES (60), and
 # for a test: CLOUDFLARED (a cloudflared that is there already) and BEAM_DIR
-# (a directory that has `mix` already). The workflow also gives WORKERS. The
-# game does not use it: config/game.exs has the carriers and the spare bodies
-# at the start.
+# (a directory that has `mix` already). config/game.exs has the carriers and
+# the spare bodies at the start.
 set -u
 : "${MINUTES:=60}" "${HELPERS:=0}" "${PROBE_TRIES:=60}"
 [ "$MINUTES" -gt 120 ] && MINUTES=120
