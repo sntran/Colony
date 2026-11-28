@@ -16,15 +16,11 @@ on:
       branch:
         description: The branch that has the game
         type: string
-        default: feat/0004-the-road-north
+        default: feat/0005-fair-food-and-names
       minutes:
         description: How long the server runs (120 or fewer)
         type: number
         default: 60
-      workers:
-        description: The number of workers at the start
-        type: number
-        default: 30
       helpers:
         description: The number of helpers
         type: number
@@ -61,7 +57,6 @@ jobs:
       - name: Run the server and the tunnel
         env:
           MINUTES: ${{ inputs.minutes }}
-          WORKERS: ${{ inputs.workers }}
           HELPERS: ${{ inputs.helpers }}
         run: sh scripts/play_session.sh
       - name: Save the world file, the records and the story
