@@ -96,7 +96,9 @@ const net = new Net(look, {
     $("top").hidden = false;
   },
   tick(buffer) {
-    world.applyTick(buffer);
+    // A test stops the time of the page for a screenshot: the ticks wait.
+    if (frozen) held.push(buffer);
+    else world.applyTick(buffer);
   },
   you(message) {
     // The server did not accept a move. Go back to the position of the server.
@@ -970,10 +972,14 @@ function buildPicture(time) {
 let solidKey = "";
 let opened = false;
 // A test stops the time of the page for a screenshot of one moment.
+// A test stops the time of the page for a screenshot of one moment (see `freeze`).
 let frozen = false;
+let frozenAt = 0;
+const held = [];
 let last = performance.now();
-function frame(now) {
+function frame(time) {
   requestAnimationFrame(frame);
+  const now = frozen ? frozenAt : time;
   // A slow frame does not make the game slow: the time of the frame is the real time.
   const dt = frozen ? 0 : Math.min(0.25, (now - last) / 1000);
   last = now;
@@ -1049,7 +1055,11 @@ window.colony = {
   records: () => records,
   arrow: () => arrow,
   times: () => ({ load: loadTime, firstFood }),
-  freeze: (on) => (frozen = on),
+  freeze(on) {
+    if (on && !frozen) frozenAt = performance.now();
+    frozen = on;
+    if (!on) for (const buffer of held.splice(0)) world.applyTick(buffer);
+  },
   // The moments that the page shows now.
   moment: () => ({ flight: flight !== null, showing: showing !== null, crossings: crossingsShown, card: !$("card").hidden, lockNames: lockNames.length, ripples: fx.ripples.length }),
   // The picture of the story as a data address, for a test.

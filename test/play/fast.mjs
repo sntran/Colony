@@ -22,7 +22,7 @@ try {
   const result = await run(Number(clients), Number(minutes), (...words) => console.log(`[${clients}/${seed}]`, ...words));
   result.seed = Number(seed);
   writeFileSync(path.join(root, `tmp/fast-${clients}-${seed}.json`), JSON.stringify(result, null, 1));
-  console.log(`[${clients}/${seed}] done: ${result.crossed} crossings in ${result.seconds} s, ${result.noLock} clients with no lock, ${result.noTrip} with no trip, idle ${result.longestIdle} s`);
+  console.log(`[${clients}/${seed}] done: ${result.crossed} crossings in ${result.seconds} s, ${result.noLock} clients with no lock, ${result.noTrip} with no trip, idle ${result.longestIdle} s, the longest time with no lock and 10 spare bodies or more ${result.longestNoLock} s (at ${result.noLockAt} s), food taken with no guide to the pile ${result.unwanted}`);
 } finally {
   await server.stop();
 }

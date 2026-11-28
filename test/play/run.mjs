@@ -1,15 +1,17 @@
-// The play tests of plan 0004, section 5.3, in a browser.
+// The play tests of plan 0005, section 4.3, and of plan 0004, section 5.3, in a browser.
 //
-//     node test/play/run.mjs [slow] [deadscreen] [bodies] [two] [longworld] [shots]
+//     node test/play/run.mjs [slow] [carry] [names] [longstory]
+//     node test/play/run.mjs [deadscreen] [bodies] [two] [longworld] [shots]
 //
-// With no name, all the tests run. Each test starts the server with a new world and stops
-// it. Stop your server first: the tests use port 4000. Test 2 (fast players with no
-// browser) is test/play/fast.mjs.
+// The first line has the tests of plan 0005. With no name, the tests of plan 0005 run.
+// Each test starts the server with a new world and stops it. Stop your server first: the
+// tests use port 4000. The fast players with no browser are test/play/fast.mjs.
 //
 // The tests play in Chromium at 390 x 844 with real touch events. The script of the new
 // player is in newplayer.mjs: it knows only what a person sees.
 
 import { mkdirSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { copyFileSync } from "node:fs";
 import { startServer } from "./server.mjs";
@@ -17,7 +19,7 @@ import { launch, open, playNew } from "./browser.mjs";
 import { run as crowd } from "./crowd.mjs";
 
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), "../..");
-const SHOTS = path.join(root, "docs/playtests/0004");
+const SHOTS = path.join(root, "docs/playtests/0005");
 mkdirSync(SHOTS, { recursive: true });
 const SEEDS = (process.env.SEEDS || "2027,11,42").split(",").map(Number);
 
@@ -74,10 +76,62 @@ function countMessages(session) {
   });
 }
 
+// A person who wants food walks to the nearest pile with the way on foot of the page (not
+// with the guide) and stands on it. Returns the seconds from the moment when the body
+// touches the pile to the moment when it has food, or null. With `shot`, it makes the
+// screenshot of the ring.
+async function standOnPile(session, shot) {
+  const walk = await session.page.evaluate(() => {
+    const { world, guide } = window.colony;
+    const route = guide.route("pile", world.me.x, world.me.z);
+    return route ? { cell: route.cell } : null;
+  });
+  if (!walk) return null;
+  let arrived = null;
+  let shotTaken = false;
+  const t0 = Date.now();
+  while (Date.now() - t0 < 60000) {
+    const look = await session.page.evaluate((cell) => {
+      const { world, guide, renderer } = window.colony;
+      const grid = world.grid;
+      const distance = Math.hypot(grid.x(cell) - world.me.x, grid.z(cell) - world.me.z);
+      const route = guide.route("pile", world.me.x, world.me.z);
+      const me = renderer.project(world.me.x, 0, world.me.z);
+      const aim = route && distance > 0.25 ? renderer.project(route.aimX, 0, route.aimZ) : null;
+      return { distance, me, aim, carry: world.me.carry, touch: world.foodTouch, ring: !document.getElementById("stand").hidden };
+    }, walk.cell);
+    if (look.carry) {
+      await session.stick(0, 0);
+      return arrived === null ? null : (Date.now() - arrived) / 1000;
+    }
+    if (look.distance <= look.touch && arrived === null) arrived = Date.now();
+    if (process.env.CARRY_LOG) console.log(`    ${((Date.now() - t0) / 1000).toFixed(2)} s: distance ${look.distance.toFixed(2)}, ring ${look.ring}, carry ${look.carry}`);
+    if (look.aim && look.me && look.distance > 0.25) {
+      const dx = look.aim[0] - look.me[0];
+      const dy = look.aim[1] - look.me[1];
+      const length = Math.hypot(dx, dy) || 1;
+      await session.stick(dx / length, -dy / length);
+    } else {
+      await session.stick(0, 0);
+    }
+    // The screenshot stops the time of the page, also the ticks of the server: the ring
+    // stays as it is.
+    if (shot && !shotTaken && arrived !== null && Date.now() - arrived > 400 && look.ring) {
+      shotTaken = true;
+      await session.shot(path.join(SHOTS, "stand-on-pile.jpg"));
+    }
+    await sleep(50);
+  }
+  await session.stick(0, 0);
+  return null;
+}
+
 const tests = {
-  // 1. One slow player, 15 minutes.
+  // Plan 0005, play test 1: one slow player, 10 minutes. The script counts each time that
+  // the body takes food while the guide does not show the pile, and the longest time with
+  // no lock while the colony has 5 spare bodies or more, after the first crossing.
   async slow() {
-    const minutes = Number(process.env.SLOW_MINUTES || 15);
+    const minutes = Number(process.env.SLOW_MINUTES || 10);
     for (const seed of SEEDS) {
       const server = await startServer({ helpers: 0, seed });
       const browser = await launch();
@@ -85,6 +139,11 @@ const tests = {
         const session = await open(browser);
         const crossings = [];
         let stage = 1;
+        let before = null;
+        let unwanted = 0;
+        let taken = 0;
+        let across = 0;
+        const gap = { from: null, locks: 0, longest: 0, at: 0 };
         const final = await playNew(session, {
           slow: true,
           seed,
@@ -92,17 +151,175 @@ const tests = {
           done: () => false,
           each: async (state, seconds) => {
             for (; stage < state.stage; stage++) crossings.push({ river: stage, seconds: Math.round(seconds), spare: state.spare });
+            // Food that the body took: the guide before it must show a pile.
+            if (before && !before.carry && state.carry) {
+              taken++;
+              if (before.guide !== "pile") unwanted++;
+            }
+            // A body on a pile that does not take food: the guide shows an other target.
+            const onPile = await session.page.evaluate(() => {
+              const { world } = window.colony;
+              const grid = world.grid;
+              return [...world.piles.values()].some((pile) => pile.units > 0 && !pile.far && Math.hypot(grid.x(pile.cell) - world.me.x, grid.z(pile.cell) - world.me.z) <= world.foodTouch);
+            });
+            if (onPile && !state.carry && state.guide !== "pile") {
+              across++;
+              if (across === 1 && seed === SEEDS[0]) await session.shot(path.join(SHOTS, "walk-across-pile.jpg"));
+            }
+            // The time with no lock while the colony has 5 spare bodies or more.
+            if (state.stage < 2 || state.locks !== gap.locks || state.spare < 5) {
+              gap.locks = state.locks;
+              gap.from = seconds;
+            } else if (seconds - gap.from > gap.longest) {
+              gap.longest = seconds - gap.from;
+              gap.at = Math.round(seconds);
+            }
+            before = state;
           },
         });
         const firstFood = final.times.firstFood === null ? null : (final.times.firstFood - final.times.load) / 1000;
-        const river5 = crossings.find((crossing) => crossing.river === 5);
-        const spare = crossings.filter((crossing) => crossing.river >= 2 && crossing.river <= 5);
-        console.log(`  seed ${seed}: ${final.locks} locks, ${final.stage - 1} crossings, ${final.food} food, crossings ${JSON.stringify(crossings)}, the longest time with no guide and no bright button ${session.longestIdle.toFixed(1)} s`);
-        check("slow", `seed ${seed}: the first food is at the nest in less than 60 seconds`, firstFood !== null && firstFood < 60, firstFood === null ? "no food" : `${firstFood.toFixed(0)} s`);
-        check("slow", `seed ${seed}: the player crosses river 5 in less than 12 minutes`, Boolean(river5) && river5.seconds < 720, river5 ? `${river5.seconds} s` : `${final.stage - 1} crossings`);
-        check("slow", `seed ${seed}: never more than 20 seconds with no guide and no bright button`, session.longestIdle <= 20, `${session.longestIdle.toFixed(1)} s`);
-        check("slow", `seed ${seed}: 60 spare bodies or fewer at the crossings of rivers 2 to 5`, spare.length === 4 && spare.every((crossing) => crossing.spare <= 60), spare.map((crossing) => `${crossing.river}: ${crossing.spare}`).join(", "));
+        console.log(`  seed ${seed}: ${final.locks} locks, ${final.stage - 1} crossings, first food ${firstFood === null ? "none" : firstFood.toFixed(0) + " s"}, crossings ${JSON.stringify(crossings)}, food taken ${taken} times, ${unwanted} with no guide to the pile, ${across} looks with the body on a pile and no food, the longest time with no lock and 5 spare bodies or more ${gap.longest.toFixed(1)} s (at ${gap.at} s), the longest time with no guide and no bright button ${session.longestIdle.toFixed(1)} s`);
+        check("slow", `seed ${seed}: the body never takes food while the guide does not show the pile`, unwanted === 0, `${unwanted} of ${taken}`);
+        check("slow", `seed ${seed}: after the first crossing, never more than 20 s with no lock while the colony has 5 spare bodies or more`, crossings.length > 0 && gap.longest <= 20, `${gap.longest.toFixed(1)} s`);
         check("slow", `seed ${seed}: the page has no error`, session.errors.length === 0, session.errors.slice(0, 2).join(" | "));
+      } finally {
+        await browser.close();
+        await server.stop();
+      }
+    }
+  },
+
+  // Plan 0005, play test 3: a player who wants to carry food. The body stands on a pile for
+  // 1 second, takes food, and brings it to the nest. The record counts it.
+  async carry() {
+    for (const seed of SEEDS) {
+      const server = await startServer({ helpers: 0, seed });
+      const browser = await launch();
+      try {
+        const session = await open(browser);
+        // The script plays to the first crossing: then a pile is on a land that a body can
+        // walk to.
+        await playNew(session, { limit: 120, done: (state) => state.stage >= 2 });
+        await sleep(3000);
+        const start = await session.state();
+        // The person walks to the pile on purpose: the way on foot of the page, not the guide.
+        const took = await standOnPile(session, false);
+        // Then the script follows the guide to the nest, and plays to the next crossing.
+        const person = start.person;
+        const end = await playNew(session, { limit: 240, done: (state) => state.stage >= start.stage + 1 && !state.carry && state.records.some((record) => record.id === start.stage) });
+        const record = end.records.find((r) => r.id === start.stage);
+        const mine = record && record.names.find((entry) => entry.owner === person);
+        // The screenshot of the ring: a second walk to a pile. Its time does not count: the
+        // screenshot stops the page for a moment.
+        if (seed === SEEDS[0]) await standOnPile(session, true);
+        console.log(`  seed ${seed}: the guide showed "${start.guide}" before the walk, the body touched the pile and took food ${took === null ? "never" : took.toFixed(1) + " s later"}, the record of river ${start.stage}: ${JSON.stringify(mine)}`);
+        check("carry", `seed ${seed}: the body stands on the pile and takes food after about 1 second`, took !== null && took >= 0.8 && took <= 1.6, took === null ? "no food" : `${took.toFixed(1)} s`);
+        check("carry", `seed ${seed}: the guide did not show the pile`, start.guide !== "pile", `${start.guide}`);
+        check("carry", `seed ${seed}: the record counts the food`, Boolean(mine) && mine.food >= 10, JSON.stringify(mine));
+        check("carry", `seed ${seed}: the page has no error`, session.errors.length === 0, session.errors.slice(0, 2).join(" | "));
+      } finally {
+        await browser.close();
+        await server.stop();
+      }
+    }
+  },
+
+  // Plan 0005, play test 4: names. A changed page sends a name with text: the name does not
+  // change. A tap on the button of a new name: all the bodies of the person get the new
+  // name, and a second browser sees it.
+  async names() {
+    for (const seed of SEEDS) {
+      const server = await startServer({ helpers: 0, seed });
+      const browser = await launch();
+      try {
+        const one = await open(browser);
+        const two = await open(browser);
+        await playNew(one, { limit: 120, done: (state) => state.locks >= 3 });
+        await sleep(1500);
+        const { name, person } = await one.state();
+        // The names of the bodies of the person, in a page.
+        const bodies = (session) =>
+          session.page.evaluate((person) => [...window.colony.world.locked.values()].filter((body) => body.owner === person && !body.helper).map((body) => body.name), person);
+        // A changed page: the message "name" with text.
+        const reply = await one.page.evaluate(() => window.colony.net.ask("name", { name: "I TYPED THIS 123" }));
+        await sleep(1500);
+        const afterText = { one: (await one.state()).name, bodies: await bodies(one), seen: await bodies(two) };
+        // The button of a new name, in the panel. A person gets one new name each 2 seconds.
+        await sleep(2000);
+        await one.tapOn("me");
+        await one.page.waitForFunction(() => !document.getElementById("panel").hidden);
+        await one.tapOn("panelNew");
+        await sleep(1500);
+        const renamed = { one: (await one.state()).name, bodies: await bodies(one), seen: await bodies(two), panel: await one.page.evaluate(() => document.getElementById("panelName").textContent) };
+        if (seed === SEEDS[0]) await one.shot(path.join(SHOTS, "name-panel.jpg"));
+        console.log(`  seed ${seed}: the name "${name}"; the reply to a name with text: ${JSON.stringify(reply)}; the new name "${renamed.one}"; the bodies in the second browser: ${renamed.seen.join(", ")}`);
+        check("names", `seed ${seed}: a name with text gets "error", and the name does not change`, reply === null && afterText.one === name && afterText.bodies.every((other) => other === name) && afterText.seen.every((other) => other === name), JSON.stringify(afterText));
+        check("names", `seed ${seed}: the new name comes from the lists, and all the bodies have it`, renamed.one !== name && /^[A-Z][a-z]+ [A-Z][a-z]+ [1-9][0-9]$/.test(renamed.one) && renamed.bodies.length >= 3 && renamed.bodies.every((other) => other === renamed.one), JSON.stringify(renamed));
+        check("names", `seed ${seed}: the second browser sees the new name on the bodies`, renamed.seen.length === renamed.bodies.length && renamed.seen.every((other) => other === renamed.one), renamed.seen.join(", "));
+        check("names", `seed ${seed}: the pages have no error`, one.errors.length + two.errors.length === 0, [...one.errors, ...two.errors].slice(0, 2).join(" | "));
+      } finally {
+        await browser.close();
+        await server.stop();
+      }
+    }
+  },
+
+  // Plan 0005, play test 5: the story of a long world, 35 crossings or more. Screenshots of
+  // the end view at the newest land, in the middle and at the first land. The size of the
+  // picture. The world comes from scripts/make_long_world.exs.
+  async longstory() {
+    const rivers = Number(process.env.STORY_RIVERS || 35);
+    for (const seed of SEEDS) {
+      const file = path.join(root, `tmp/long-story-${seed}.bin`);
+      const made = spawnSync("mix", ["run", "--no-start", "scripts/make_long_world.exs", String(rivers), file, String(seed)], { cwd: root, encoding: "utf8" });
+      console.log(`  ${made.stdout.trim().split("\n").pop()}`);
+      const server = await startServer({ save: file, keep: true });
+      const browser = await launch();
+      try {
+        const session = await open(browser);
+        await sleep(2000);
+        await session.tapOn("storyButton");
+        await session.page.waitForFunction(() => window.colony.story.state().phase === "play");
+        await sleep(1500);
+        await session.tapOn("storyClose");
+        await session.page.waitForFunction(() => window.colony.story.state().phase === "end");
+        await sleep(3500);
+        const views = {};
+        const look = async (name) => {
+          views[name] = (await session.page.evaluate(() => window.colony.story.state())).view;
+          if (seed === SEEDS[0]) await session.shot(path.join(SHOTS, `story-${name}.jpg`));
+        };
+        await look("newest");
+        // A tap on the strip, in its middle and at its bottom.
+        const strip = await session.page.evaluate(() => {
+          const box = document.getElementById("storyStrip").getBoundingClientRect();
+          return [box.left + box.width / 2, box.top, box.height];
+        });
+        await session.touch.tap(4, strip[0], strip[1] + strip[2] / 2);
+        await sleep(800);
+        await look("middle");
+        await session.touch.tap(4, strip[0], strip[1] + strip[2] - 2);
+        await sleep(800);
+        await look("first");
+        // One finger moves the view to the north.
+        await session.touch.down(5, 200, 200);
+        for (let i = 1; i <= 8; i++) await session.touch.move(5, 200, 200 + i * 30);
+        await session.touch.up(5);
+        await sleep(500);
+        const moved = (await session.page.evaluate(() => window.colony.story.state())).view;
+        const world = (await session.page.evaluate(() => window.colony.story.state())).world;
+        const picture = await session.page.evaluate(async () => {
+          const result = await window.colony.picture();
+          return { data: result.data, bytes: result.bytes, pixels: result.pixels, parts: result.parts, whole: result.plan.whole };
+        });
+        if (seed === SEEDS[0]) writeFileSync(path.join(SHOTS, "story-picture.jpg"), Buffer.from(picture.data.split(",")[1], "base64"));
+        const megabytes = picture.bytes / 1048576;
+        console.log(`  seed ${seed}: the world from ${world.south.toFixed(0)} to ${world.north.toFixed(0)}; the views ${JSON.stringify(views)}; after the finger ${JSON.stringify(moved)}; the picture ${picture.pixels.join(" x ")} pixels, ${megabytes.toFixed(2)} MB, ${picture.parts} parts, ${picture.whole ? "all the world" : "the newest 8 lands and the strip"}`);
+        check("longstory", `seed ${seed}: the end view starts at the newest land`, views.newest.top >= world.north - 2, `${views.newest.top.toFixed(0)} of ${world.north.toFixed(0)}`);
+        check("longstory", `seed ${seed}: a tap on the strip moves the view to the middle and to the first land`, Math.abs((views.middle.top + views.middle.bottom) / 2 - (world.north + world.south) / 2) < 20 && views.first.bottom <= world.south + 2, `${JSON.stringify(views.middle)} ${JSON.stringify(views.first)}`);
+        check("longstory", `seed ${seed}: one finger moves the view`, moved.top > views.first.top + 10, `${views.first.top.toFixed(0)} to ${moved.top.toFixed(0)}`);
+        check("longstory", `seed ${seed}: the picture is 4,096 pixels high or less and 3 MB or less`, picture.pixels[1] <= 4096 && picture.bytes <= 3 * 1048576, `${picture.pixels.join(" x ")}, ${megabytes.toFixed(2)} MB`);
+        check("longstory", `seed ${seed}: the page has no error`, session.errors.length === 0, session.errors.slice(0, 2).join(" | "));
       } finally {
         await browser.close();
         await server.stop();
@@ -425,7 +642,7 @@ const tests = {
   },
 };
 
-const names = process.argv.slice(2).length > 0 ? process.argv.slice(2) : Object.keys(tests);
+const names = process.argv.slice(2).length > 0 ? process.argv.slice(2) : ["slow", "carry", "names", "longstory"];
 for (const name of names) {
   if (!tests[name]) throw new Error(`There is no test "${name}".`);
   console.log(`\nTest "${name}"`);

@@ -42,6 +42,10 @@ export class Client {
     // The trips with food: the times that the food of the body got into the nest.
     this.trips = 0;
     this.carrying = false;
+    // The times that the body took food while its guide did not show the pile.
+    this.unwanted = 0;
+    // The kind of the guide at the last step: "open", "pile", "nest" or null.
+    this.guideKind = null;
     this.socket = new Socket(`${BASE}/socket`, { transport: WebSocket });
     this.socket.connect();
     const secret = Array.from({ length: 24 }, () => "abcdefghijklmnopqrstuvwxyz0123456789"[Math.floor(Math.random() * 36)]).join("");
@@ -97,7 +101,10 @@ export class Client {
     player.step(dt, this.stick[0], this.stick[1]);
     player.send(now);
     if (this.carrying && !world.me.carry) this.trips++;
+    // The body took food: the guide before it must show a pile.
+    if (!this.carrying && world.me.carry && this.guideKind !== "pile") this.unwanted++;
     this.carrying = world.me.carry;
+    this.guideKind = player.current ? player.current.kind : null;
   }
 
   // The script: 10 times each second.
@@ -137,6 +144,9 @@ export async function run(count, minutes, log = console.log, options = {}) {
   for (let n = 1; n <= count; n++) clients.push(new Client(`New ${String(n).padStart(2, "0")}`, { slow: options.slow, seed: n * 7919 + (options.seed || 0) }));
   const start = performance.now();
   const crossings = [];
+  // The longest time with no lock of any client while the colony has 10 spare bodies or
+  // more (plan 0005, play test 2).
+  const gap = { from: performance.now(), longest: 0, at: 0, locks: 0 };
   clients[0].onRecord = (record) => {
     const seconds = Math.round((performance.now() - start) / 1000);
     crossings.push({ river: record.id, seconds, bodies: record.bodies, best: record.best, width: record.width, left: record.left, size: record.size, spare: clients[0].world.spare });
@@ -152,6 +162,14 @@ export async function run(count, minutes, log = console.log, options = {}) {
     for (const client of clients) client.frame(dt, now);
     const world = clients[0].world;
     if (world.ready && firstFood === null && world.foodNest > 0) firstFood = (now - start) / 1000;
+    const locks = clients.reduce((sum, client) => sum + client.player.locks, 0);
+    if (locks !== gap.locks || !world.ready || world.spare < 10) {
+      gap.locks = locks;
+      gap.from = now;
+    } else if ((now - gap.from) / 1000 > gap.longest) {
+      gap.longest = (now - gap.from) / 1000;
+      gap.at = Math.round((now - start) / 1000);
+    }
   }, 33);
   const thoughts = setInterval(() => {
     const now = performance.now();
@@ -188,9 +206,10 @@ export async function run(count, minutes, log = console.log, options = {}) {
     food: food.get(client.world.me.name) || 0,
     longestIdle: Number(client.longestIdle.toFixed(1)),
     corrections: client.player.corrections,
+    unwanted: client.unwanted,
   }));
   const world = clients[0].world;
-  const result = { clients: count, stage: world.stage, crossed: world.stage - 1, seconds, firstFood, crossings, players, noLock: players.filter((entry) => entry.locks === 0).length, noTrip: players.filter((entry) => entry.trips === 0).length, longestIdle: Math.max(...players.map((entry) => entry.longestIdle)) };
+  const result = { clients: count, stage: world.stage, crossed: world.stage - 1, seconds, firstFood, crossings, players, noLock: players.filter((entry) => entry.locks === 0).length, noTrip: players.filter((entry) => entry.trips === 0).length, longestIdle: Math.max(...players.map((entry) => entry.longestIdle)), longestNoLock: Number(gap.longest.toFixed(1)), noLockAt: gap.at, unwanted: players.reduce((sum, entry) => sum + entry.unwanted, 0) };
   for (const client of clients) client.close();
   return result;
 }

@@ -97,6 +97,8 @@ export async function open(browser, query = "", wait = true, before = null) {
         records: window.colony.records(), view: window.colony.view(), times: window.colony.times(),
         piles: [...world.piles.values()].map((pile) => ({ id: pile.id, units: pile.units, far: pile.far, cell: pile.cell })),
         cell: world.grid.cellAt(world.me.x, world.me.z),
+        guide: player.current ? player.current.kind : null,
+        person: world.person,
       };
     });
 
@@ -107,7 +109,7 @@ export async function open(browser, query = "", wait = true, before = null) {
       window.colony.freeze(true);
       window.colony.renderer.scale = 2;
     });
-    await page.waitForTimeout(500);
+    await page.waitForTimeout(800);
     await page.screenshot({ path, type: "jpeg", quality: 82 });
     await page.evaluate(() => {
       window.colony.renderer.scale = 0.5;
