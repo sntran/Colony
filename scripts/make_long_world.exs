@@ -2,9 +2,9 @@
 # cells with the most gain, with no walk. The rules of the lock are the rules of the game.
 # The screenshots of lands 5 to 8 and of a story of 10 rivers use this world.
 #
-#     mix run --no-start test/play/make_long.exs RIVERS PATH [SEED]
+#     mix run --no-start scripts/make_long_world.exs RIVERS PATH [SEED]
 #
-# For the screenshots: mix run --no-start test/play/make_long.exs 10 tmp/long10.bin 7
+# For the screenshots: mix run --no-start scripts/make_long_world.exs 10 tmp/long10.bin 7
 
 alias Colony.{Grid, Store, World}
 
@@ -13,19 +13,10 @@ rivers = String.to_integer(rivers)
 seed = String.to_integer(List.first(rest) || "7")
 cfg = Keyword.merge(Application.fetch_env!(:colony, :game), seed: seed, helpers: 0)
 
-names = [
-  "Brisk Fern 12",
-  "Steady Berry 18",
-  "Quiet Moss 7",
-  "Eager Thorn 74",
-  "Dusty Pine 45",
-  "Bold Reed 3"
-]
-
+# Six players. The server gives the names.
 {world, ids} =
-  Enum.reduce(names, {World.new(cfg), []}, fn name, {world, ids} ->
-    secret = String.duplicate(String.replace(name, " ", ""), 3)
-    {world, id} = World.join(world, name, secret)
+  Enum.reduce(1..6, {World.new(cfg), []}, fn n, {world, ids} ->
+    {world, id} = World.join(world, "makelongworldplayer#{n}")
     {world, ids ++ [id]}
   end)
 

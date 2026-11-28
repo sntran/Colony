@@ -7,7 +7,7 @@ defmodule Colony.LockTest do
 
   # A world with the rivers of the game, 10 spare bodies and one player.
   defp start(changes \\ []) do
-    {world, id} = World.join(World.new(Sim.cfg(Keyword.merge([spare: 10], changes))), "Tester")
+    {world, id} = World.join(World.new(Sim.cfg(Keyword.merge([spare: 10], changes))))
     %{world: world, id: id, col: world.piles[1].col}
   end
 
@@ -67,7 +67,7 @@ defmodule Colony.LockTest do
 
     test "two bodies lock into the same cell in the same tick: one gets the cell" do
       %{world: world, id: one, col: col} = start()
-      {world, two} = World.join(world, "Second")
+      {world, two} = World.join(world)
       cell = Sim.river_cell(world, 1, col)
       edge = Grid.cell(world.grid, 13, col)
       world = world |> Sim.walk(one, edge) |> Sim.walk(two, edge)
@@ -76,7 +76,7 @@ defmodule Colony.LockTest do
       assert {:ok, world} = World.lock(world, one, cell)
       assert {{:error, :not_possible}, world} = World.lock(world, two, cell)
       assert world.tick == tick
-      assert world.locked[cell].name == "Tester"
+      assert world.locked[cell].name == world.players[one].name
       assert map_size(world.locked) == 1
       # Only one spare body is used. The second player keeps its body.
       assert World.spare(world) == 9
@@ -139,7 +139,7 @@ defmodule Colony.LockTest do
       %{world: world, id: id} = start()
       assert World.spare(world) == 10
       assert world.players[id].cell == world.grid.nest
-      {world, other} = World.join(world, "Other")
+      {world, other} = World.join(world)
       assert World.spare(world) == 10
       assert world.players[other].cell == world.grid.nest
     end
@@ -215,7 +215,7 @@ defmodule Colony.LockTest do
       before = World.body(world, cell).crossings
       world = Sim.walk(world, id, cell)
       assert World.body(world, cell).crossings > before
-      assert World.body(world, cell).name == "Tester"
+      assert World.body(world, cell).name == world.players[id].name
       assert World.body(world, cell).support == 84
       assert World.body(world, Grid.cell(world.grid, 13, col)) == nil
     end

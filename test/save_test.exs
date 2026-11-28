@@ -8,7 +8,7 @@ defmodule Colony.SaveTest do
   # A world with two bridges of helpers and of a player, records, scent and food.
   defp played do
     cfg = Sim.cfg(helpers: 3, spare: 30, seed: 77, helper_lock_seconds: 6)
-    {world, id} = World.join(World.new(Keyword.merge(cfg, helpers: 0)), "Bình")
+    {world, id} = World.join(World.new(Keyword.merge(cfg, helpers: 0)))
     world = Sim.lock!(world, id, Sim.river_cell(world, 1, world.piles[1].col))
     world = World.set_helpers(world, 3)
     {world, ticks} = Sim.run_until(world, 6000, &(&1.stage == 3 and &1.food_nest > 20))
@@ -48,7 +48,7 @@ defmodule Colony.SaveTest do
 
     for {cell, body} <- world.locked, do: assert(again.locked[cell] == body)
     assert Enum.any?(again.locked, fn {_cell, body} -> body.crossings > 0 end)
-    assert Enum.any?(again.locked, fn {_cell, body} -> body.name == "Bình" and not body.helper end)
+    assert Enum.any?(again.locked, fn {_cell, body} -> body.owner != nil and not body.helper end)
 
     # The world continues after the load: the next lock is the next lock of the story.
     again = World.set_helpers(again, 3)
@@ -60,7 +60,7 @@ defmodule Colony.SaveTest do
   @tag :tmp_dir
   test "a long world keeps all its rivers after a load", %{tmp_dir: dir} do
     cfg = Sim.cfg(spare: 60, rivers: [{5, 5}, {6, 6}])
-    {world, id} = World.join(World.new(cfg), "Tester")
+    {world, id} = World.join(World.new(cfg))
     world = Enum.reduce(1..4, world, &Sim.cross!(&2, id, &1))
     # Pile 5 and two rivers after it.
     assert World.rivers(world) == 7

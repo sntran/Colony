@@ -18,6 +18,8 @@ defmodule Colony.Mirror do
             rule: nil,
             rivers: [],
             rows: 0,
+            touch: 0,
+            stand_ticks: 0,
             start: 0,
             workers: %{},
             structure: %{},
@@ -80,10 +82,13 @@ defmodule Colony.Mirror do
     rule = %{bank: bank, costs: :binary.bin_to_list(costs)}
 
     {rivers, rest} = rivers(count, width, rest)
+    <<touch::8, stand::8, rest::binary>> = rest
 
     mirror = %{
       mirror
       | rows: rows,
+        touch: touch / 100,
+        stand_ticks: stand,
         you: you,
         person: person,
         decay_ticks: decay,

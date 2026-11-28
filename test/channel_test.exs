@@ -28,12 +28,17 @@ defmodule ColonyWeb.ChannelTest do
 
     start_supervised!(Colony.Server)
 
+    # A changed page sends a name in the join. The server does not use it.
     {:ok, _reply, socket} =
-      subscribe_and_join(socket(ColonyWeb.UserSocket), "world", %{"name" => "Ada"})
+      subscribe_and_join(socket(ColonyWeb.UserSocket), "world", %{
+        "name" => "I TYPED THIS 123",
+        "secret" => "channeltestsecretnumber"
+      })
 
     assert_push("s", {:binary, snapshot})
     assert_push("records", %{records: []})
-    %{socket: socket, snapshot: snapshot}
+    [player] = Map.values(:sys.get_state(Colony.Server).world.players)
+    %{socket: socket, snapshot: snapshot, name: player.name}
   end
 
   # Goes to the edge of land 0 in the column of pile 1, then to the river. Returns the
@@ -105,7 +110,8 @@ defmodule ColonyWeb.ChannelTest do
   end
 
   test "a lock gives the new body of the player, and a tap gives the data of a body", %{
-    socket: socket
+    socket: socket,
+    name: name
   } do
     cell = move_to_river(socket)
     ref = push(socket, "lock", %{"cell" => cell})
@@ -115,7 +121,7 @@ defmodule ColonyWeb.ChannelTest do
 
     # A spare body can walk on the new body at once: the count of walks can be more than 0.
     ref = push(socket, "body", %{"cell" => cell})
-    assert_reply(ref, :ok, %{name: "Ada", helper: false, crossings: crossings, time: time})
+    assert_reply(ref, :ok, %{name: ^name, helper: false, crossings: crossings, time: time})
     assert is_integer(time) and is_integer(crossings)
 
     ref = push(socket, "body", %{"cell" => cell + 1})
@@ -125,33 +131,53 @@ defmodule ColonyWeb.ChannelTest do
     ref = push(socket, "story", %{})
 
     assert_reply(ref, :ok, %{
-      names: [%{name: "Ada", helper: false, bodies: 1, food: 0}],
+      names: [%{name: ^name, helper: false, bodies: 1, food: 0}],
       crossings: 0
     })
   end
 
-  test "a player gets a new name: all the bodies of the person get it", %{socket: socket} do
+  test "the join has no name: the server gives a name from its lists", %{name: name} do
+    assert Colony.Names.valid?(name)
+    refute name =~ "TYPED"
+  end
+
+  test "a name message with text gets error; with no text, a new name for all the bodies", %{
+    socket: socket,
+    name: name
+  } do
     cell = move_to_river(socket)
     ref = push(socket, "lock", %{"cell" => cell})
     assert_reply(ref, :ok, %{worker: _}, 1000)
 
-    ref = push(socket, "name", %{"name" => "Brisk <b>Fern</b> 12"})
-    assert_reply(ref, :ok)
-    ref = push(socket, "name", %{"name" => 5})
+    # A changed page sends a name with text: "error", and the name does not change.
+    for payload <- [%{"name" => "I TYPED THIS 123"}, %{"name" => 5}, %{"name" => ""}, "text"] do
+      ref = push(socket, "name", payload)
+      assert_reply(ref, :error)
+    end
+
+    ref = push(socket, "body", %{"cell" => cell})
+    assert_reply(ref, :ok, %{name: ^name})
+
+    # A message with no text: the server makes a new name from its lists.
+    ref = push(socket, "name", %{})
+    assert_reply(ref, :ok, %{name: new})
+    assert new != name and Colony.Names.valid?(new)
+
+    # A second message in less than 2 seconds does not change the name.
+    ref = push(socket, "name", %{})
     assert_reply(ref, :error)
 
-    # The name is plain text of 16 characters or fewer.
     ref = push(socket, "body", %{"cell" => cell})
-    assert_reply(ref, :ok, %{name: "Brisk bFernb 12"})
+    assert_reply(ref, :ok, %{name: ^new})
     assert %{players: 1} = Colony.Server.stats()
     ref = push(socket, "story", %{})
-    assert_reply(ref, :ok, %{names: [%{name: "Brisk bFernb 12", bodies: 1}]})
+    assert_reply(ref, :ok, %{names: [%{name: ^new, bodies: 1}]})
     world = :sys.get_state(Colony.Server).world
-    assert [%{name: "Brisk bFernb 12"}] = Map.values(world.players)
+    assert [%{name: ^new}] = Map.values(world.players)
 
     # The panel of the name: the numbers of the person.
     ref = push(socket, "me", %{})
-    assert_reply(ref, :ok, %{name: "Brisk bFernb 12", bodies: 1, food: 0, walks: walks})
+    assert_reply(ref, :ok, %{name: ^new, bodies: 1, food: 0, walks: walks})
     assert is_integer(walks)
   end
 

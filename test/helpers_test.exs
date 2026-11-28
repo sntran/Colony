@@ -147,14 +147,15 @@ defmodule Colony.HelpersTest do
 
   test "helpers build with a player: a bridge has the names of the two" do
     cfg = Sim.cfg(helpers: 3, spare: 30, rivers: [{7, 7}, {9, 9}])
-    {world, id} = World.join(World.new(cfg), "Dara")
-    # Dara follows the guide to an open cell and locks. A helper can get the cell first:
-    # then Dara follows the guide again.
+    {world, id} = World.join(World.new(cfg))
+    # The player follows the guide to an open cell and locks. A helper can get the cell
+    # first: then the player follows the guide again.
     world = lock_by_guide(world, id, 10)
     {world, ticks} = Sim.run_until(world, 1200, &(&1.records != []))
     assert ticks != nil
     [record] = world.records
-    assert Enum.any?(record.names, &(&1.name == "Dara" and not &1.helper and &1.bodies == 1))
+    name = world.players[id].name
+    assert Enum.any?(record.names, &(&1.name == name and not &1.helper and &1.bodies == 1))
     assert Enum.any?(record.names, & &1.helper)
   end
 end

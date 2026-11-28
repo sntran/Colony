@@ -11,7 +11,7 @@ import { Sound } from "./sound.js";
 import { Story } from "./story.js";
 import { Effects } from "./fx.js";
 import { PLAYER_CAMERA } from "./view.js";
-import { myName, mySecret, newName, colorOf, cssColor, HELPER_COLOR } from "./names.js";
+import { mySecret, colorOf, cssColor, HELPER_COLOR } from "./names.js";
 import { SIGNS, putSigns, sign } from "./signs.js";
 
 const params = new URLSearchParams(location.search);
@@ -29,8 +29,8 @@ const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
 const canvas = $("view");
 const world = new World();
 const me = world.me;
-me.name = myName();
-me.color = colorOf(me.name);
+// The server sends the name of this player in the first message.
+me.name = "";
 putSigns(document);
 
 // If this browser cannot draw the game, the sign of the wait stays.
@@ -72,7 +72,7 @@ let gridKey = -1;
 const guide = new Guide(world);
 let player;
 
-const net = new Net(me.name, look, {
+const net = new Net(look, {
   snapshot(buffer) {
     world.snapshot(buffer);
     if (seed !== world.seed || gridKey !== world.gridKey) {
@@ -91,6 +91,7 @@ const net = new Net(me.name, look, {
       camera.x = me.x;
       camera.z = me.z + PLAYER_CAMERA.ahead;
     }
+    showName();
     $("status").hidden = true;
     $("top").hidden = false;
   },
@@ -343,13 +344,12 @@ $("me").addEventListener("pointerup", () => {
   openPanel($("panel").hidden);
 });
 $("panelClose").addEventListener("pointerup", () => openPanel(false));
-// The new name stays on this device. The server gives it to all my bodies.
+// The server makes the new name and gives it to all my bodies. A person gets one new name
+// each 2 seconds at the most.
 $("panelNew").addEventListener("pointerup", async () => {
-  me.name = newName();
-  me.color = colorOf(me.name);
+  const reply = await net.rename();
+  if (reply && reply.name) world.setMyName(reply.name);
   showName();
-  fillPanel();
-  await net.rename(me.name);
   fillPanel();
 });
 
@@ -373,6 +373,10 @@ let stepAt = 0;
 function takeNews(now) {
   const news = world.takeNews();
   if (!world.ready) return;
+  if (news.myName) {
+    showName();
+    if (!$("panel").hidden) fillPanel();
+  }
   const grid = world.grid;
   for (const lock of news.locks) {
     const x = grid.x(lock.cell);
@@ -584,6 +588,34 @@ function moveCamera(dt, time) {
 }
 
 // ---------------------------------------------------------------------------
+// A body that stands on a pile
+
+// Where my body stands: { pile, since }, or null.
+let stand = null;
+
+// The part of the time to stand that went by, from 0 to 1, or null if my body does not
+// stand on a pile. When the guide shows the pile, the body takes food at once: no ring.
+function standing(now) {
+  if (!me.alive || me.carry || !world.ready || world.standTicks === 0) {
+    stand = null;
+    return null;
+  }
+  const grid = world.grid;
+  let on = null;
+  for (const pile of world.piles.values()) {
+    if (pile.units === 0 || pile.far) continue;
+    if (Math.hypot(grid.x(pile.cell) - me.x, grid.z(pile.cell) - me.z) <= world.foodTouch) on = pile;
+  }
+  const target = player.current;
+  if (!on || (target && target.kind === "pile" && target.cell === on.cell)) {
+    stand = null;
+    return null;
+  }
+  if (!stand || stand.pile !== on.id) stand = { pile: on.id, since: now };
+  return Math.min(1, (now - stand.since) / ((world.standTicks / world.rate) * 1000));
+}
+
+// ---------------------------------------------------------------------------
 // The arrow at the edge of the screen
 
 // What the arrow shows now: { goal, x, y, dx, dy } on the page, or null. A test reads it.
@@ -686,6 +718,16 @@ function drawLabels(now) {
   if (mark) {
     $("you").style.left = `${mark[0]}px`;
     $("you").style.top = `${mark[1]}px`;
+  }
+
+  // A body that stands on a pile takes food after 1 second: a ring around the body fills.
+  const part = free ? standing(now) : null;
+  const ringAt = part === null ? null : renderer.project(me.x, me.y + 0.05, me.z);
+  $("stand").hidden = !ringAt;
+  if (ringAt) {
+    $("stand").style.left = `${ringAt[0]}px`;
+    $("stand").style.top = `${ringAt[1]}px`;
+    $("standRing").setAttribute("stroke-dashoffset", `${(100.5 * (1 - part)).toFixed(1)}`);
   }
 
   // The name, the time and the count of the locked body that the player tapped.

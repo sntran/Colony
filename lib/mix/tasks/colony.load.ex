@@ -171,7 +171,7 @@ defmodule Mix.Tasks.Colony.Load do
   # rules of the game.
   defp long_world(game, rivers, locked) do
     :rand.seed(:exsss, 2027)
-    {world, id} = World.join(World.new(Keyword.merge(game, helpers: 0)), "Load builder")
+    {world, id} = World.join(World.new(Keyword.merge(game, helpers: 0)))
 
     world =
       Stream.iterate(world, &place(&1, id))

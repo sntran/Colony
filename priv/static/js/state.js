@@ -108,6 +108,9 @@ export class World {
     // This number changes each time a pile appears, gets empty, or gets a way to it.
     this.pilesKey = "";
     this.foodNest = 0;
+    // The server sends these numbers in the first message.
+    this.foodTouch = 0;
+    this.standTicks = 0;
     // The river that the colony builds a bridge across now.
     this.stage = 1;
     // This number changes each time the grid gets more rivers.
@@ -227,6 +230,11 @@ export class World {
             o += 2 + width;
           }
           this.setGrid(new Grid(width, rows, rivers));
+          // A body that touches a pile at this distance, and stands there for this many
+          // ticks, takes food.
+          this.foodTouch = view.getUint8(o) / 100;
+          this.standTicks = view.getUint8(o + 1);
+          o += 2;
           break;
         }
         case 2:
@@ -234,7 +242,10 @@ export class World {
             const id = view.getUint16(o, true);
             const helper = view.getUint8(o + 2) === 1;
             const size = view.getUint8(o + 3);
-            this.names.set(id, { name: text.decode(new Uint8Array(buffer, o + 4, size)), helper });
+            const name = text.decode(new Uint8Array(buffer, o + 4, size));
+            this.names.set(id, { name, helper });
+            // The server makes the name of this player.
+            if (id === this.you) this.setMyName(name);
             o += 4 + size;
           }
           break;
@@ -298,6 +309,7 @@ export class World {
               }
             }
             for (const info of this.lockInfo.values()) if (info.owner === person && !info.helper) info.name = name;
+            if (person === this.person) this.setMyName(name);
             this.news.renamed = true;
           }
           break;
@@ -518,6 +530,14 @@ export class World {
   // True if a free body can be on the cell.
   walkable(cell) {
     return this.grid.kind(cell) === LAND || this.locked.has(cell);
+  }
+
+  // The name of this player, from the server.
+  setMyName(name) {
+    if (this.me.name === name) return;
+    this.me.name = name;
+    this.me.color = colorOf(name);
+    this.news.myName = true;
   }
 
   // A new grid, or the same grid with more rows. The scent of the cells stays.

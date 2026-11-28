@@ -744,5 +744,5 @@ These are the decisions that the plan does not make. The plan is
 202. **Play test 5 compares the story with no walks.** The walks on the bodies are a live
      number, and the two pages ask for the story at two moments.
 203. **The screenshots of lands 5 to 8 and of a story of 10 rivers** use a world from
-     `test/play/make_long.exs`: 6 players lock fast, with no walk. The other screenshots
+     `scripts/make_long_world.exs`: 6 players lock fast, with no walk. The other screenshots
      come from play.

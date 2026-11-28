@@ -26,10 +26,10 @@ const HEIGHT = 844;
 
 export class Client {
   // options: { slow, seed }: see newplayer.mjs.
-  constructor(name, options = {}) {
-    this.name = name;
+  // `label` names the client in the logs. The server gives the name of the player.
+  constructor(label, options = {}) {
+    this.label = label;
     this.world = new World();
-    this.world.me.name = name;
     this.guide = new Guide(this.world);
     this.script = new NewPlayer(options);
     this.stick = [0, 0];
@@ -45,7 +45,7 @@ export class Client {
     this.socket = new Socket(`${BASE}/socket`, { transport: WebSocket });
     this.socket.connect();
     const secret = Array.from({ length: 24 }, () => "abcdefghijklmnopqrstuvwxyz0123456789"[Math.floor(Math.random() * 36)]).join("");
-    this.channel = this.socket.channel("world", { name, secret });
+    this.channel = this.socket.channel("world", { secret });
     this.player = new Player(this.world, this.guide, {
       move: (buffer) => this.channel.push("m", buffer),
       lock: (cell, at) =>
@@ -181,10 +181,11 @@ export async function run(count, minutes, log = console.log, options = {}) {
   const story = await clients[0].story();
   const food = new Map((story ? story.names : []).map((entry) => [entry.name, entry.food]));
   const players = clients.map((client) => ({
-    name: client.name,
+    name: client.world.me.name,
+    label: client.label,
     locks: client.player.locks,
     trips: client.trips,
-    food: food.get(client.name) || 0,
+    food: food.get(client.world.me.name) || 0,
     longestIdle: Number(client.longestIdle.toFixed(1)),
     corrections: client.player.corrections,
   }));

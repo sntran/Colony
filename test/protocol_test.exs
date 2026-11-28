@@ -81,6 +81,8 @@ defmodule Colony.ProtocolTest do
     # Pile 1 and two rivers after it.
     assert length(mirror.rivers) == 3
     assert mirror.rule == %{bank: 96, costs: [12, 6, 4, 3]}
+    assert mirror.touch == 0.75
+    assert mirror.stand_ticks == 10
     assert mirror.you == 0xFFFF
     assert mirror.open == world.open
     assert map_size(mirror.open) == 13
@@ -110,7 +112,7 @@ defmodule Colony.ProtocolTest do
 
   test "a client that joins late and reads each tick stays the same as the world" do
     cfg = Sim.cfg(spare: 30, helpers: 4, helper_lock_seconds: 6)
-    {world, id} = World.join(World.new(Keyword.merge(cfg, helpers: 0)), "Chi")
+    {world, id} = World.join(World.new(Keyword.merge(cfg, helpers: 0)))
     world = Sim.run(world, 35)
 
     # A lock of a player between two ticks: the snapshot has it, and the next tick has it also.
@@ -118,7 +120,7 @@ defmodule Colony.ProtocolTest do
     world = World.set_helpers(world, 4)
     mirror = Mirror.new(world.grid, Protocol.snapshot(world, id))
     assert mirror.you == id
-    assert mirror.names[id] == {"Chi", false}
+    assert mirror.names[id] == {world.players[id].name, false}
 
     {world, mirror} =
       Enum.reduce(1..2500, {world, mirror}, fn n, {world, mirror} ->
@@ -128,7 +130,7 @@ defmodule Colony.ProtocolTest do
             900 -> World.set_helpers(world, 1)
             1200 -> World.set_helpers(world, 4)
             1000 -> World.put_player(world, id, %{world.players[id] | carry: %{pile: 1, units: 10}})
-            1500 -> World.rename(world, id, "Chi Two")
+            1500 -> elem(World.new_name(world, id), 1)
             _ -> world
           end
 

@@ -160,7 +160,9 @@ Rested(p) ==
     /\ rest' = [rest EXCEPT ![p] = FALSE]
     /\ UNCHANGED <<bodies, life, at, food, spare, carriers, nest>>
 
-\* The body of a player touches a pile and takes food.
+\* The body of a player takes food at a pile. It takes food only on purpose: its guide
+\* shows the pile, or it stands on the pile for 1 second (plan 0005). The contract does not
+\* have the guide and the time, thus it permits the event at each moment.
 FoodTaken(p) ==
     /\ p \in Players
     /\ life[p] = "alive"

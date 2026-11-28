@@ -385,14 +385,14 @@ const tests = {
     }
 
     // Lands 5 to 8 and the story of a world with 10 rivers: a world that the script
-    // test/play/make_long.exs made. Without the file, these screenshots are not made:
-    //     mix run --no-start test/play/make_long.exs 10 tmp/long10.bin 7
+    // scripts/make_long_world.exs made. Without the file, these screenshots are not made:
+    //     mix run --no-start scripts/make_long_world.exs 10 tmp/long10.bin 7
     const long = path.join(root, "tmp/long10.bin");
     const copy = path.join(root, "tmp/long10-play.bin");
     try {
       copyFileSync(long, copy);
     } catch (_) {
-      console.log("  no tmp/long10.bin: no screenshot of lands 5 to 8 and of the story (see test/play/make_long.exs)");
+      console.log("  no tmp/long10.bin: no screenshot of lands 5 to 8 and of the story (see scripts/make_long_world.exs)");
       return;
     }
     const server2 = await startServer({ save: copy, keep: true });

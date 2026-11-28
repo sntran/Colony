@@ -7,7 +7,8 @@
 // 2. The colony has a spare body, and an open cell is there: the nearest open cell, by
 //    steps on foot.
 // 3. A pile with food that I can walk to is there: the nearest such pile.
-// 4. Nothing: no target.
+// 4. Nothing to do: the nest. The next spare body comes out there. The button shows the
+//    sign "wait".
 //
 // Share the work: if the colony has fewer spare bodies than players and helpers, and my
 // last act was a lock, rule 3 comes before rule 2. After I bring food, rule 2 comes first
@@ -53,8 +54,9 @@ export class Guide {
     return last === "lock" && this.world.spare < this.world.players.size;
   }
 
-  // The guide: { kind, cell, route } or null. `kind` is "nest", "open" or "pile". `cell`
-  // is the place of the target. `route` is the way to it: see `route`.
+  // The guide: { kind, cell, route, wait } or null. `kind` is "nest", "open" or "pile".
+  // `cell` is the place of the target. `route` is the way to it: see `route`. `wait` is
+  // true for rule 4: the nest, with nothing to do.
   guide(me, last) {
     if (!me.alive) return null;
     if (me.carry) return this.target("nest", me);
@@ -64,7 +66,8 @@ export class Guide {
       const target = this.target(kind, me);
       if (target) return target;
     }
-    return null;
+    const nest = this.target("nest", me);
+    return nest ? { ...nest, wait: true } : null;
   }
 
   target(kind, me) {
@@ -82,9 +85,6 @@ export class Guide {
     const key = `${world.structure}:${world.pilesKey}:${here}`;
     if (this.openCache && this.openCache.key === key) return this.openCache.route;
 
-    // The way does not go across a pile: a body that touches a pile takes food.
-    const piles = new Set();
-    for (const pile of world.piles.values()) if (pile.units > 0) piles.add(pile.cell);
     const before = new Map([[here, -1]]);
     let front = [here];
     let found = null;
@@ -105,7 +105,6 @@ export class Guide {
       if (found) break;
       const next = [];
       for (const cell of front) {
-        if (cell !== here && piles.has(cell)) continue;
         for (const to of grid.neighbors(cell)) {
           if (before.has(to) || !world.walkable(to)) continue;
           before.set(to, cell);
@@ -159,10 +158,6 @@ export class Guide {
     const ends = new Map();
     let head = 0;
     let tail = 0;
-    // The way to an open cell or to the nest does not go across a pile: a body that
-    // touches a pile takes food.
-    const piles = new Set();
-    if (kind !== "pile") for (const pile of world.piles.values()) if (pile.units > 0) piles.add(pile.cell);
     const start = (cell, end) => {
       if (steps[cell] >= 0 || !world.walkable(cell)) return;
       steps[cell] = 0;
@@ -179,8 +174,6 @@ export class Guide {
     }
     while (head < tail) {
       const cell = queue[head++];
-      // A pile cell gets a number: a body on it has a way out. But no way goes across it.
-      if (piles.has(cell)) continue;
       for (let direction = 0; direction < 6; direction++) {
         const next = grid.neighbor(cell, direction);
         if (next < 0 || steps[next] >= 0 || !world.walkable(next)) continue;
@@ -188,7 +181,7 @@ export class Guide {
         queue[tail++] = next;
       }
     }
-    const field = { key, steps, ends, piles };
+    const field = { key, steps, ends };
     this.fields.set(kind, field);
     return field;
   }
@@ -216,7 +209,7 @@ export class Guide {
       cell = next;
       if (clear && looked < LOOK_STEPS) {
         looked++;
-        if (this.clear(x, z, grid.x(cell), grid.z(cell), field.piles)) {
+        if (this.clear(x, z, grid.x(cell), grid.z(cell))) {
           aimX = grid.x(cell);
           aimZ = grid.z(cell);
         } else {
@@ -233,12 +226,9 @@ export class Guide {
     return { cell: end, x: grid.x(end), z: grid.z(end), aimX, aimZ, steps: total };
   }
 
-  // True if a body can walk in a straight line from a point to a point. The line does
-  // not go across a cell of `avoid`, but it can start on one.
-  clear(x0, z0, x1, z1, avoid = null) {
+  // True if a body can walk in a straight line from a point to a point.
+  clear(x0, z0, x1, z1) {
     const world = this.world;
-    const grid = world.grid;
-    const from = grid.cellAt(x0, z0);
     const distance = Math.hypot(x1 - x0, z1 - z0);
     const parts = Math.ceil(distance / 0.2);
     for (let part = 1; part <= parts; part++) {
@@ -246,10 +236,6 @@ export class Guide {
       const x = x0 + (x1 - x0) * t;
       const z = z0 + (z1 - z0) * t;
       if (!world.canStand(x, z)) return false;
-      if (avoid && avoid.size > 0) {
-        const cell = grid.cellAt(x, z);
-        if (cell !== from && avoid.has(cell)) return false;
-      }
     }
     return true;
   }

@@ -103,7 +103,7 @@ defmodule Colony.OpenTest do
 
     test "a complete bridge takes no more bodies" do
       world = world(5)
-      {world, id} = World.join(world, "Tester")
+      {world, id} = World.join(world)
       world = Sim.cross!(world, id, 1)
       assert World.complete?(world, 1)
       # The open cells are in the next river only.

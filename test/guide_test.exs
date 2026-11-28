@@ -13,7 +13,7 @@ defmodule Colony.GuideTest do
   defp steps(world, from), do: Sim.reach(world, from)
 
   test "rule 2: with a spare body and open cells, the nearest open cell by steps on foot" do
-    {world, id} = World.join(world(spare: 10), "Ann")
+    {world, id} = World.join(world(spare: 10))
     player = world.players[id]
     assert {:open, cell, stand, path} = Guide.target(world, player)
     assert World.open?(world, cell)
@@ -35,13 +35,13 @@ defmodule Colony.GuideTest do
   end
 
   test "rule 1: a player who carries food has the nest" do
-    {world, id} = World.join(world(spare: 10), "Ann")
+    {world, id} = World.join(world(spare: 10))
     player = %{world.players[id] | carry: %{pile: 1, units: 10}}
     assert Guide.target(world, player) == {:nest, world.nest}
   end
 
   test "rule 3: with no spare body, the nearest pile that the player can walk to" do
-    {world, id} = World.join(world(spare: 5, carriers_per_crossing: 0), "Ann")
+    {world, id} = World.join(world(spare: 5, carriers_per_crossing: 0))
     world = Sim.cross!(world, id, 1)
     assert World.spare(world) == 0
     assert map_size(world.open) > 0
@@ -49,15 +49,23 @@ defmodule Colony.GuideTest do
     assert cell == world.piles[1].cell
   end
 
-  test "rule 4: nothing: no spare body and no pile that the player can walk to" do
-    {world, id} = World.join(world(spare: 0), "Ann")
+  test "rule 4: nothing to do (no spare body and no pile that the player can walk to): the nest" do
+    {world, id} = World.join(world(spare: 0))
     assert map_size(world.open) > 0
-    assert Guide.target(world, world.players[id]) == nil
+    assert World.spare(world) == 0
+    # Pile 1 is across river 1: no body can walk to it.
+    assert world.piles[1].crossed == nil
+    assert Guide.target(world, world.players[id]) == {:nest, world.nest}
+
+    # A body with no way to the nest gets no target.
+    far = Sim.river_cell(world, 1, 3, 30)
+    {x, z} = Grid.center(world.grid, far)
+    assert Guide.target(world, %{world.players[id] | cell: far, x: x, z: z}) == nil
   end
 
   test "share the work: after a lock, with fewer spare bodies than players, the pile comes first" do
-    {world, ann} = World.join(world(spare: 7, carriers_per_crossing: 0), "Ann")
-    {world, bob} = World.join(world, "Bob")
+    {world, ann} = World.join(world(spare: 7, carriers_per_crossing: 0))
+    {world, bob} = World.join(world)
     world = Sim.cross!(world, ann, 1)
     # 2 spare bodies, 2 players: rule 2 comes first for both.
     assert World.spare(world) == 2
@@ -81,7 +89,7 @@ defmodule Colony.GuideTest do
   end
 
   test "a player alone always has rule 2 first" do
-    {world, id} = World.join(world(spare: 6, carriers_per_crossing: 0), "Ann")
+    {world, id} = World.join(world(spare: 6, carriers_per_crossing: 0))
     world = Sim.cross!(world, id, 1)
     assert World.spare(world) == 1
     assert world.players[id].last == :lock
@@ -96,8 +104,8 @@ defmodule Colony.GuideTest do
     if node == nil do
       IO.puts("\n  no Node.js: the test of the guide of the page does not run")
     else
-      {world, ann} = World.join(world(spare: 7, carriers_per_crossing: 0, seed: 5), "Ann")
-      {world, _bob} = World.join(world, "Bob")
+      {world, ann} = World.join(world(spare: 7, carriers_per_crossing: 0, seed: 5))
+      {world, _bob} = World.join(world)
       world = Sim.cross!(world, ann, 1)
       world = Sim.lock!(world, ann, hd(Sim.open(world)))
       file = Path.join(dir, "snapshot.bin")

@@ -13,7 +13,9 @@ defmodule Colony.Protocol do
                      speed * 10 u8, scent decay ticks u16, the time of the start u32,
                      bank support u8, the number of costs u8, then each cost u8,
                      the number of rivers u16, then for each river: its first row u16 and
-                     its width in each column, u8
+                     its width in each column, u8, then the distance at which a body
+                     touches a pile * 100 u8, and the ticks that a body stands on a pile
+                     to take food u8
       2  names       player id u16, flags u8 (1 = helper), length u8, name
       3  worker set  worker id u16, cell u32, flags u8 (1 = carries food, 2 = new position,
                      4 = carries an egg, 8 = carrier)
@@ -87,7 +89,8 @@ defmodule Colony.Protocol do
         world.start || 0::32-little, rule.bank::8, length(costs)::8>>,
       for(cost <- costs, do: <<cost::8>>),
       <<tuple_size(grid.rivers)::16-little>>,
-      rivers(grid, 1)
+      rivers(grid, 1),
+      <<round(p.food_touch * 100)::8, p.stand_ticks::8>>
     ]
 
     workers =

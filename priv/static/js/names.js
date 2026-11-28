@@ -1,17 +1,5 @@
-// A random name for each browser, and a color from each name.
+// The secret number of this browser, and a color from each name.
 
-const FIRST = [
-  "Amber", "Brisk", "Calm", "Clever", "Dusty", "Eager", "Fleet", "Gentle", "Happy", "Jolly",
-  "Keen", "Little", "Lucky", "Merry", "Nimble", "Quick", "Quiet", "Red", "Sandy", "Steady",
-  "Sunny", "Swift", "Tiny", "Wise",
-];
-
-const SECOND = [
-  "Acorn", "Bark", "Berry", "Clover", "Dew", "Fern", "Leaf", "Moss", "Nettle", "Oak",
-  "Pebble", "Petal", "Pine", "Reed", "Root", "Seed", "Sprout", "Stem", "Thorn", "Twig",
-];
-
-const KEY = "colony.name";
 const SECRET = "colony.secret";
 
 // The secret random number of this page. The page makes it one time and keeps it in local
@@ -35,28 +23,12 @@ export function mySecret() {
   }
 }
 
-// The name stays in local storage. If storage is not available, the name is new at each load.
-// The name of this player. It stays the same on this device.
-export function myName() {
-  try {
-    const saved = localStorage.getItem(KEY);
-    if (saved) return saved;
-  } catch (_) {
-    // Continue with a new name.
-  }
-  return newName();
-}
-
-// A new random name for this player, for this device.
-export function newName() {
-  const pick = (list) => list[Math.floor(Math.random() * list.length)];
-  const name = `${pick(FIRST)} ${pick(SECOND)} ${10 + Math.floor(Math.random() * 90)}`;
-  try {
-    localStorage.setItem(KEY, name);
-  } catch (_) {
-    // The name is used for this load only.
-  }
-  return name;
+// The server makes the names (lib/colony/names.ex). The page does not keep the name: a
+// page of an older version kept it, and this removes it.
+try {
+  localStorage.removeItem("colony.name");
+} catch (_) {
+  // No local storage.
 }
 
 function hash(text) {

@@ -51,7 +51,7 @@ defmodule Colony.PileTest do
 
       assert World.pile_size(world, 1) == {114, 88}
 
-      {world, id} = World.join(World.new(Sim.cfg(spare: 200)), "Tester")
+      {world, id} = World.join(World.new(Sim.cfg(spare: 200)))
       world = Enum.reduce(1..3, world, fn k, world -> Sim.cross!(world, id, k) end)
 
       for k <- 1..4 do
@@ -73,7 +73,7 @@ defmodule Colony.PileTest do
     test "at the crossing, the loss stops and the next pile appears 12 columns or less from the pile before it" do
       for seed <- 1..12 do
         cfg = Sim.cfg(spare: 200, carriers: 0, carriers_per_crossing: 0, spare_low: 0, seed: seed)
-        {world, id} = World.join(World.new(cfg), "Tester")
+        {world, id} = World.join(World.new(cfg))
         world = Sim.cross!(world, id, 1)
         units = world.piles[1].units
         assert world.piles[1].crossed != nil
@@ -97,7 +97,7 @@ defmodule Colony.PileTest do
   describe "a player carries food" do
     setup do
       cfg = Sim.cfg(spare: 20, carriers: 0, carriers_per_crossing: 0, rivers: [{5, 5}, {9, 9}])
-      {world, id} = World.join(World.new(cfg), "Tester")
+      {world, id} = World.join(World.new(cfg))
       %{world: Sim.cross!(world, id, 1), id: id}
     end
 
@@ -105,8 +105,7 @@ defmodule Colony.PileTest do
          %{world: world, id: id} do
       units = world.piles[1].units
       spare = World.spare(world)
-      world = Sim.walk(world, id, world.piles[1].cell)
-      world = Sim.run(world, 1)
+      world = Sim.take_food!(world, id, 1)
       assert world.players[id].carry == %{pile: 1, units: 10}
       assert world.piles[1].units == units - 10
       # The body does not take more food while it carries food.
@@ -139,8 +138,7 @@ defmodule Colony.PileTest do
     end
 
     test "a player with food cannot lock", %{world: world, id: id} do
-      world = Sim.walk(world, id, world.piles[1].cell)
-      world = Sim.run(world, 1)
+      world = Sim.take_food!(world, id, 1)
       assert world.players[id].carry != nil
       [cell | _] = Sim.open(world)
       stand = world.grid |> Grid.neighbors(cell) |> Enum.find(&World.walkable?(world, &1))
@@ -160,8 +158,7 @@ defmodule Colony.PileTest do
 
     test "a player takes all the units if fewer than 10 are there", %{world: world, id: id} do
       world = %{world | piles: Map.update!(world.piles, 1, &%{&1 | units: 4})}
-      world = Sim.walk(world, id, world.piles[1].cell)
-      world = Sim.run(world, 1)
+      world = Sim.take_food!(world, id, 1)
       assert world.players[id].carry == %{pile: 1, units: 4}
       assert world.piles[1].units == 0
     end
@@ -170,8 +167,8 @@ defmodule Colony.PileTest do
   describe "a record" do
     setup do
       cfg = Sim.cfg(spare: 60, rivers: [{6, 6}, {9, 9}])
-      {world, ann} = World.join(World.new(cfg), "Ann")
-      {world, bob} = World.join(world, "Bob")
+      {world, ann} = World.join(World.new(cfg))
+      {world, bob} = World.join(world)
       world = Sim.run(world, 50)
       col = world.piles[1].col
       world = Sim.lock!(world, ann, Sim.river_cell(world, 1, col))
@@ -197,10 +194,13 @@ defmodule Colony.PileTest do
       # The best bridge across 6 rows has 6 bodies.
       assert record.best == 6
 
-      assert record.names == [
-               %{name: "Ann", helper: false, owner: world.players[ann].person, bodies: 3, food: 0},
-               %{name: "Bob", helper: false, owner: world.players[bob].person, bodies: 3, food: 0}
-             ]
+      [a, b] = [world.players[ann], world.players[bob]]
+
+      assert Enum.sort(record.names) ==
+               Enum.sort([
+                 %{name: a.name, helper: false, owner: a.person, bodies: 3, food: 0},
+                 %{name: b.name, helper: false, owner: b.person, bodies: 3, food: 0}
+               ])
 
       {size, least} = World.pile_size(world, 1)
       assert record.size == size
@@ -217,15 +217,18 @@ defmodule Colony.PileTest do
       [second, first] = world.records
       assert first.id == 1 and second.id == 2
       bob_person = world.players[bob].person
-      assert %{name: "Bob", helper: false, owner: bob_person, bodies: 0, food: 20} in second.names
+      bob_name = world.players[bob].name
+
+      assert %{name: bob_name, helper: false, owner: bob_person, bodies: 0, food: 20} in second.names
+
       assert Enum.all?(first.names, &(&1.food == 0))
     end
   end
 
   describe "the story" do
     test "the story has all the locks in the order of their times, with the names, the food and the walks" do
-      {world, ann} = World.join(World.new(Sim.cfg(spare: 60, rivers: [{6, 6}, {9, 9}])), "Ann")
-      {world, bob} = World.join(world, "Bob")
+      {world, ann} = World.join(World.new(Sim.cfg(spare: 60, rivers: [{6, 6}, {9, 9}])))
+      {world, bob} = World.join(world)
       world = Sim.cross!(world, ann, 1)
       world = Sim.lock!(world, bob, hd(Sim.open(world)))
       world = Sim.cross!(world, ann, 2)
@@ -233,10 +236,15 @@ defmodule Colony.PileTest do
 
       assert Enum.map(story.locks, & &1.n) == Enum.to_list(1..map_size(world.locked))
       assert Enum.map(story.locks, & &1.river) |> Enum.dedup() == [1, 2]
-      assert Enum.at(story.locks, 6).name == "Bob"
+      assert Enum.at(story.locks, 6).name == world.players[bob].name
       assert story.crossings == 2
 
-      assert [%{name: "Ann", bodies: ann_bodies, walks: walks}, %{name: "Bob", bodies: 1, food: 0}] =
+      {ann_name, bob_name} = {world.players[ann].name, world.players[bob].name}
+
+      assert [
+               %{name: ^ann_name, bodies: ann_bodies, walks: walks},
+               %{name: ^bob_name, bodies: 1, food: 0}
+             ] =
                story.names
 
       assert ann_bodies == map_size(world.locked) - 1

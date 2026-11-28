@@ -308,7 +308,7 @@ the colony has a spare body. In the tests this was only in the first frames of t
 With no spare body, the button shows the body sign with 0 (decision 182).
 
 The worlds of `lands-5-to-8.jpg` and of the story of 10 rivers come from
-`test/play/make_long.exs`: a script that makes the locks of 6 players fast, with no walk.
+`scripts/make_long_world.exs`: a script that makes the locks of 6 players fast, with no walk.
 
 ## TLA+ contracts
 

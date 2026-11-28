@@ -161,12 +161,21 @@ defmodule Colony.Sim do
   def workers(world, kind), do: Enum.filter(world.workers, fn {_id, w} -> w.kind == kind end)
 
   @doc """
+  The player walks to the pile `k` and takes food: if the guide does not show the pile,
+  the body stands on it for `stand_seconds`. Returns the world.
+  """
+  def take_food!(world, id, k) do
+    world = walk(world, id, world.piles[k].cell)
+    {world, ticks} = run_until(world, world.p.stand_ticks + 2, &(&1.players[id].carry != nil))
+    true = ticks != nil
+    world
+  end
+
+  @doc """
   The player walks to the pile `k`, takes food, and brings it to the nest. Returns the world.
   """
   def carry!(world, id, k) do
-    world = walk(world, id, world.piles[k].cell)
-    world = run(world, 1)
-    true = world.players[id].carry != nil
+    world = take_food!(world, id, k)
     world = walk(world, id, world.nest)
     world = run(world, 1)
     nil = world.players[id].carry

@@ -96,12 +96,16 @@ config :colony, :game,
   # A pile that no body can walk to loses 1 unit each time this many seconds go by.
   pile_loss_seconds: 1,
   # A player takes food when the body is this many cells from the center of the pile, or
-  # less. A body that walks on a cell beside the pile does not take food.
+  # less, and the guide of the player shows that pile. A body that stands this near to a
+  # pile for `stand_seconds` takes food also. A body that walks across a pile takes none.
   food_touch: 0.75,
+  stand_seconds: 1,
   # A player puts the food into the nest at this distance.
   nest_touch: 1.5,
   # The units that a player carries.
   player_food: 10,
+  # A person gets one new name each this many seconds at the most.
+  rename_seconds: 2,
 
   # The first body of a bridge locks this many columns or less from the column of the pile.
   # With no bridge, the spare bodies wait at the edge of the land, below these cells.

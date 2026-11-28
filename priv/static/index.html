@@ -68,6 +68,9 @@
   #labels div.locked { font-weight: 600; font-size: 13px; transition: opacity 0.4s; }
   #labels div.oldnest { display: flex; align-items: center; gap: 3px; font-weight: 700; font-size: 13px; color: #e8dcc8; opacity: 0.85; }
   #labels div.oldnest .sign { width: 16px; height: 16px; }
+  #stand { position: fixed; width: 64px; height: 64px; margin: -32px 0 0 -32px; pointer-events: none; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.6)); }
+  #stand svg { width: 100%; height: 100%; }
+  body.story #stand { display: none !important; }
   #you { position: fixed; width: 0; height: 0; margin: -16px 0 0 -8px; border: 8px solid transparent; border-top: 11px solid #fff; border-bottom: 0; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.7)); pointer-events: none; animation: bob 0.9s ease-in-out infinite alternate; }
   @keyframes bob { to { transform: translateY(-5px); } }
 
@@ -159,6 +162,7 @@
 <canvas id="view"></canvas>
 <div id="labels"></div>
 <div id="you" hidden></div>
+<div id="stand" hidden><svg viewBox="0 0 40 40"><circle cx="20" cy="20" r="16" fill="none" stroke="rgba(255,255,255,0.3)" stroke-width="4"/><circle id="standRing" cx="20" cy="20" r="16" fill="none" stroke="#ffd76a" stroke-width="4" stroke-linecap="round" stroke-dasharray="100.5" stroke-dashoffset="100.5" transform="rotate(-90 20 20)"/></svg></div>
 <div id="arrow" hidden><div class="point" id="arrowPoint"></div><div class="goal" id="arrowGoal"></div></div>
 <div id="top" hidden>
   <div id="me" class="panel"><span id="swatch"></span><span id="name"></span></div>

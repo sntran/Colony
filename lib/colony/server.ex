@@ -22,8 +22,8 @@ defmodule Colony.Server do
   A client joins. Returns `{:ok, id, snapshot}`. A client that only looks gets no body.
   `secret` is the secret number of the page, or nil.
   """
-  def join(pid, name, look?, secret \\ nil),
-    do: GenServer.call(__MODULE__, {:join, pid, name, look?, secret})
+  def join(pid, look?, secret \\ nil),
+    do: GenServer.call(__MODULE__, {:join, pid, look?, secret})
 
   @doc "A player tells where the body is."
   def move(id, binary), do: GenServer.cast(__MODULE__, {:move, id, binary})
@@ -35,8 +35,11 @@ defmodule Colony.Server do
   """
   def lock(id, cell, position), do: GenServer.call(__MODULE__, {:lock, id, cell, position})
 
-  @doc "A player gets a new name."
-  def rename(id, name), do: GenServer.cast(__MODULE__, {:rename, id, name})
+  @doc """
+  The person of a player gets a new random name. Returns `{:ok, name}`, or `:error` if the
+  last new name of the person was less than `rename_seconds` before.
+  """
+  def rename(id), do: GenServer.call(__MODULE__, {:rename, id})
 
   @doc "The numbers of the person of a player: bodies, food and walks."
   def numbers(id), do: GenServer.call(__MODULE__, {:numbers, id})
@@ -100,14 +103,14 @@ defmodule Colony.Server do
   end
 
   @impl true
-  def handle_call({:join, pid, name, look?, secret}, _from, state) do
+  def handle_call({:join, pid, look?, secret}, _from, state) do
     reference = Process.monitor(pid)
 
     if look? do
       state = put_in(state.clients[pid], {reference, :look})
       {:reply, {:ok, 0xFFFF, Protocol.snapshot(state.world, 0xFFFF)}, state}
     else
-      {world, id} = World.join(state.world, name, secret)
+      {world, id} = World.join(state.world, secret)
 
       state = %{
         state
@@ -183,6 +186,13 @@ defmodule Colony.Server do
     {:reply, stats, state}
   end
 
+  def handle_call({:rename, id}, _from, state) do
+    case World.new_name(state.world, id) do
+      {:ok, world, name} -> {:reply, {:ok, name}, %{state | world: world}}
+      {:error, world} -> {:reply, :error, %{state | world: world}}
+    end
+  end
+
   def handle_call(:save, _from, state) do
     {:reply, Store.save(state.path, World.to_save(state.world)), state}
   end
@@ -190,10 +200,6 @@ defmodule Colony.Server do
   @impl true
   def handle_cast({:move, id, binary}, state) do
     {:noreply, %{state | world: apply_move(state.world, id, binary)}}
-  end
-
-  def handle_cast({:rename, id, name}, state) do
-    {:noreply, %{state | world: World.rename(state.world, id, name)}}
   end
 
   @impl true

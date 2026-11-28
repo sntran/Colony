@@ -126,7 +126,7 @@ defmodule Colony.ContractCheckTest do
 
     @tag :tmp_dir
     test "the contract and the server have the same open cells on river 1", %{tmp_dir: dir} do
-      {world, id} = World.join(World.new(Sim.cfg(seed: 3, spare: 30)), "Tester")
+      {world, id} = World.join(World.new(Sim.cfg(seed: 3, spare: 30)))
       {machine, state} = plan_machine(world, dir, 1, "")
 
       # The player takes the highest open cell each time. The contract permits each lock.

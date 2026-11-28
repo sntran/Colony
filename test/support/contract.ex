@@ -203,7 +203,7 @@ defmodule Colony.Contract.Server do
     if is_map_key(state.ids, name) do
       {:error, state, @pace}
     else
-      {world, id} = World.join(state.world, Atom.to_string(name))
+      {world, id} = World.join(state.world)
       {:ok, %{state | world: world, ids: Map.put(state.ids, name, id)}, @pace}
     end
   end

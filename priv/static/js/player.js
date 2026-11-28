@@ -197,7 +197,8 @@ export class Player {
     if (this.world.spare === 0) return "none";
     if (now < this.restUntil) return "rest";
     if (this.ready(now)) return "lock";
-    if (!this.current) return "wait";
+    // Rule 4 of the guide: nothing to do. The mark is on the nest.
+    if (!this.current || this.current.wait) return "wait";
     return "dim";
   }
 

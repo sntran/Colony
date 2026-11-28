@@ -8,8 +8,9 @@ defmodule ColonyWeb.WorldChannel do
   Events from the client: "m" (move, binary), "lock", "body", "name", "me", "story" and
   "ping".
 
-  The join has the name, and the secret number of the page as text: the server knows the
-  person by it.
+  The join has the secret number of the page as text: the server knows the person by it.
+  The join has no name: the server gives each person a name from its lists. A name in the
+  join is not used.
 
   A message with wrong data gets the reply "error" or no reply. It does not stop the channel.
   """
@@ -17,8 +18,6 @@ defmodule ColonyWeb.WorldChannel do
   use Phoenix.Channel
 
   alias Colony.Server
-
-  @max_name 16
 
   @impl true
   def join("world", params, socket) do
@@ -37,7 +36,7 @@ defmodule ColonyWeb.WorldChannel do
     Process.monitor(Server)
 
     {:ok, id, snapshot} =
-      Server.join(self(), clean_name(params["name"]), look?, clean_secret(params["secret"]))
+      Server.join(self(), look?, clean_secret(params["secret"]))
 
     push(socket, "s", {:binary, snapshot})
     push(socket, "records", %{records: Server.records()})
@@ -90,11 +89,14 @@ defmodule ColonyWeb.WorldChannel do
 
   def handle_in("body", _params, socket), do: {:reply, :error, socket}
 
-  # The player has a new name. The page makes the name: a player types no name.
-  def handle_in("name", %{"name" => name}, %{assigns: %{id: id}} = socket)
-      when id != nil and is_binary(name) do
-    Server.rename(id, clean_name(name))
-    {:reply, :ok, socket}
+  # The person asks for a new random name. The message has no text: the server makes the
+  # name. A message with text gets "error", and the name does not change.
+  def handle_in("name", params, %{assigns: %{id: id}} = socket)
+      when id != nil and params == %{} do
+    case Server.rename(id) do
+      {:ok, name} -> {:reply, {:ok, %{name: name}}, socket}
+      :error -> {:reply, :error, socket}
+    end
   end
 
   def handle_in("name", _params, socket), do: {:reply, :error, socket}
@@ -118,19 +120,6 @@ defmodule ColonyWeb.WorldChannel do
   def handle_in("ping", _params, socket), do: {:reply, :ok, socket}
 
   def handle_in(_event, _params, socket), do: {:noreply, socket}
-
-  # A name is plain text of 1 to 16 characters.
-  defp clean_name(name) when is_binary(name) do
-    name =
-      name
-      |> String.replace(~r/[^\p{L}\p{N} _-]/u, "")
-      |> String.trim()
-      |> String.slice(0, @max_name)
-
-    if name == "", do: "Guest", else: name
-  end
-
-  defp clean_name(_), do: "Guest"
 
   # A secret number is text of 16 to 64 letters and digits. Other values are not used.
   defp clean_secret(secret) when is_binary(secret) do

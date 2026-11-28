@@ -9,7 +9,8 @@ defmodule Colony.Guide do
   2. The colony has a spare body, and an open cell is there: the nearest open cell, by
      steps on foot.
   3. A pile with food that the player can walk to is there: the nearest such pile.
-  4. Nothing: no target.
+  4. Nothing to do: the nest, if the player can walk to it. The next spare body comes out
+     there.
 
   **Share the work.** If the colony has fewer spare bodies than players and helpers, and
   the last act of the player was a lock, rule 3 comes before rule 2. After the player
@@ -20,17 +21,19 @@ defmodule Colony.Guide do
 
   @doc """
   The target of a player: `{:nest, cell}`, `{:open, cell, stand, path}`, `{:pile, id, cell}`
-  or nil. For an open cell, `stand` is the cell where the body stands to lock, and `path`
+  or nil (no way to the nest). For an open cell, `stand` is the cell where the body stands to lock, and `path`
   is the way on foot to it, without the cell of the body.
   """
   def target(%World{} = world, player) do
+    nest = if is_map_key(world.walk, player.cell), do: {:nest, world.nest}
+
     if player.carry != nil do
-      if is_map_key(world.walk, player.cell), do: {:nest, world.nest}
+      nest
     else
       Enum.find_value(order(world, player), fn
         :open -> open_target(world, player)
         :pile -> pile_target(world, player.cell)
-      end)
+      end) || nest
     end
   end
 

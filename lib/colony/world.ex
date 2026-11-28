@@ -21,7 +21,7 @@ defmodule Colony.World do
   - A person is the same person for always: the page gives a secret number at each join.
   """
 
-  alias Colony.{Grid, Helpers, Support, Workers}
+  alias Colony.{Grid, Guide, Helpers, Names, Support, Workers}
 
   defstruct cfg: nil,
             p: nil,
@@ -81,6 +81,8 @@ defmodule Colony.World do
             people: %{},
             # The SHA-256 of a secret number => the number of its person.
             secrets: %{},
+            # The tick of the last new name of each person: number => tick.
+            named: %{},
             next_person: 1,
             # The food that each helper carried to the nest: name => units.
             helper_food: %{},
@@ -152,6 +154,8 @@ defmodule Colony.World do
       step: Keyword.fetch!(cfg, :speed) / rate,
       leash: Keyword.fetch!(cfg, :leash),
       food_touch: Keyword.fetch!(cfg, :food_touch),
+      stand_ticks: round(Keyword.fetch!(cfg, :stand_seconds) * rate),
+      rename_ticks: round(Keyword.fetch!(cfg, :rename_seconds) * rate),
       nest_touch: Keyword.fetch!(cfg, :nest_touch),
       nest_rows: Keyword.fetch!(cfg, :nest_rows),
       player_food: Keyword.fetch!(cfg, :player_food),
@@ -197,6 +201,7 @@ defmodule Colony.World do
 
     world
     |> restore(saved)
+    |> check_names()
     |> place_workers(:carrier, counts.carrier)
     |> place_workers(:spare, counts.spare)
     |> refresh_structure()
@@ -310,18 +315,20 @@ defmodule Colony.World do
 
   Returns `{world, id}`.
   """
-  def join(%__MODULE__{} = world, name, secret \\ nil) do
-    {world, person} = person(world, name, secret)
-    add_body(world, name, nil, person)
+  def join(%__MODULE__{} = world, secret \\ nil) do
+    {world, person} = person(world, secret)
+    add_body(world, world.people[person].name, nil, person)
   end
 
-  # The number of the person with this secret number, or a new person.
-  defp person(world, name, secret) do
+  # The number of the person with this secret number, or a new person with a new name.
+  # A person who comes back keeps the name.
+  defp person(world, secret) do
     hash = secret && :crypto.hash(:sha256, secret)
 
     case hash && Map.get(world.secrets, hash) do
       nil ->
         number = world.next_person
+        {name, world} = free_name(world)
         entry = %{name: name, food: 0, secret: hash}
 
         world = %{
@@ -334,8 +341,44 @@ defmodule Colony.World do
         {world, number}
 
       number ->
-        {rename_person(world, number, name), number}
+        {world, number}
     end
+  end
+
+  # A random name from the lists that no other person has.
+  defp free_name(world) do
+    taken = MapSet.new(world.people, fn {_number, entry} -> entry.name end)
+    {name, rng} = Names.random(taken, world.rng)
+    {name, %{world | rng: rng}}
+  end
+
+  @doc """
+  The person of a player asks for a new random name. All the bodies of the person, the
+  records and the story get it. A person gets one new name each `rename_seconds` at the
+  most. Returns `{:ok, world, name}` or `{:error, world}`.
+  """
+  def new_name(%__MODULE__{} = world, id) do
+    with %{helper: nil, person: person} <- Map.get(world.players, id),
+         last = Map.get(world.named, person),
+         true <- last == nil or world.tick - last >= world.p.rename_ticks do
+      {name, world} = free_name(world)
+      world = rename_person(world, person, name)
+      {:ok, %{world | named: Map.put(world.named, person, world.tick)}, name}
+    else
+      _ -> {:error, world}
+    end
+  end
+
+  # After a load: a person whose name the lists cannot make gets a new random name.
+  defp check_names(world) do
+    Enum.reduce(world.people, world, fn {number, entry}, world ->
+      if Names.valid?(entry.name) do
+        world
+      else
+        {name, world} = free_name(world)
+        rename_person(world, number, name)
+      end
+    end)
   end
 
   defp add_body(world, name, helper, person) do
@@ -357,6 +400,8 @@ defmodule Colony.World do
       took: nil,
       # The last act of the player: nil, :lock or :carry. The guide uses it.
       last: nil,
+      # While the body stands on a pile: {pile id, the tick when it came to the pile}.
+      stand: nil,
       # The number of the person, or nil for a helper.
       person: person,
       # nil for a person. For a helper: the state of its rules.
@@ -374,17 +419,6 @@ defmodule Colony.World do
 
   defp free_player_id(world, id) do
     if is_map_key(world.players, id), do: free_player_id(world, rem(id, 0xFFFE) + 1), else: id
-  end
-
-  @doc """
-  A player gets a new name. The person keeps the bodies and the food: all the bodies of
-  the person, the records and the story get the new name.
-  """
-  def rename(%__MODULE__{} = world, id, name) do
-    case world.players do
-      %{^id => %{helper: nil, person: person}} -> rename_person(world, person, name)
-      _ -> world
-    end
   end
 
   defp rename_person(world, person, name) do
@@ -1288,25 +1322,38 @@ defmodule Colony.World do
     end)
   end
 
-  # A player who touches a pile takes food. A player with food who touches the nest puts
-  # the food into the nest. A helper takes food only when it goes for food.
+  # A body takes food from a pile only on purpose: the guide of the player shows the pile
+  # and the body touches it, or the body stands on the pile for `stand_seconds`. A helper
+  # takes food only when its guide shows the pile. A body that walks across a pile takes
+  # nothing. A player with food who touches the nest puts the food into the nest.
   defp carry_food(world, id, %{carry: nil} = player) do
-    if player.helper == nil or player.helper.goal == :pile do
-      pile =
-        Enum.find_value(world.piles, fn {_id, pile} ->
-          if pile.units > 0 and pile.crossed != nil and
-               near?(world, player, pile.cell, world.p.food_touch),
-             do: pile
-        end)
+    pile =
+      Enum.find_value(world.piles, fn {_id, pile} ->
+        if pile.units > 0 and pile.crossed != nil and
+             near?(world, player, pile.cell, world.p.food_touch),
+           do: pile
+      end)
 
-      if pile do
-        {world, units} = take_food(world, pile.id, world.p.player_food)
-        put_player(world, id, %{player | carry: %{pile: pile.id, units: units}})
-      else
+    cond do
+      pile == nil ->
+        if player.stand, do: put_player(world, id, %{player | stand: nil}), else: world
+
+      guide_shows_pile?(world, player, pile.id) ->
+        take_pile_food(world, id, player, pile)
+
+      player.helper != nil ->
         world
-      end
-    else
-      world
+
+      true ->
+        since =
+          case player.stand do
+            {pile_id, since} when pile_id == pile.id -> since
+            _ -> world.tick
+          end
+
+        if world.tick - since >= world.p.stand_ticks,
+          do: take_pile_food(world, id, player, pile),
+          else: put_player(world, id, %{player | stand: {pile.id, since}})
     end
   end
 
@@ -1318,6 +1365,15 @@ defmodule Colony.World do
     else
       world
     end
+  end
+
+  defp take_pile_food(world, id, player, pile) do
+    {world, units} = take_food(world, pile.id, world.p.player_food)
+    put_player(world, id, %{player | carry: %{pile: pile.id, units: units}, stand: nil})
+  end
+
+  defp guide_shows_pile?(world, player, pile_id) do
+    match?({:pile, ^pile_id, _cell}, Guide.target(world, player))
   end
 
   defp near?(world, player, cell, distance) do

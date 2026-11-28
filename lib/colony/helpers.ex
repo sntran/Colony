@@ -9,9 +9,11 @@ defmodule Colony.Helpers do
   - The guide shows an open cell: the helper goes to it and locks. All the helpers
     together lock one time each `helper_lock_seconds / n` seconds, with `n` helpers, and
     they lock in turn. Thus a bridge grows at a constant speed that a person can see.
-  - The guide shows a pile: the helper goes to it and takes food.
-  - The guide shows the nest: the helper brings the food to the nest.
-  - No target: the helper waits.
+  - The guide shows a pile: the helper goes to it and takes food. A helper takes food only
+    when its guide shows the pile.
+  - The guide shows the nest: the helper brings the food to the nest. With no food (rule 4
+    of the guide), the helper goes to the nest and waits there.
+  - No target (no way to the nest): the helper waits.
   """
 
   alias Colony.{Grid, Guide, World}
@@ -48,7 +50,8 @@ defmodule Colony.Helpers do
       case Guide.target(world, player) do
         {:open, cell, _stand, path} -> %{helper | goal: :open, target: cell, path: path}
         {:pile, pile, _cell} -> %{helper | goal: :pile, target: pile, path: []}
-        {:nest, cell} -> %{helper | goal: :nest, target: cell, path: []}
+        {:nest, cell} when player.carry != nil -> %{helper | goal: :nest, target: cell, path: []}
+        {:nest, cell} -> %{helper | goal: :home, target: cell, path: []}
         nil -> %{helper | goal: :wait, target: nil, path: []}
       end
 
@@ -70,7 +73,7 @@ defmodule Colony.Helpers do
           way -> along(world, id, player, helper, way)
         end
 
-      :nest ->
+      goal when goal in [:nest, :home] ->
         along(world, id, player, helper, world.walk)
 
       _ ->

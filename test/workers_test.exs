@@ -51,7 +51,7 @@ defmodule Colony.WorkersTest do
   end
 
   test "one body locks 6 times across river 1: food is at the nest in less than 20 seconds" do
-    {world, id} = World.join(start(rivers: [{6, 6}, {9, 11}, {12, 14}, {16, 18}]), "Tester")
+    {world, id} = World.join(start(rivers: [{6, 6}, {9, 11}, {12, 14}, {16, 18}]))
     world = Sim.run(world, 300)
     world = Sim.cross!(world, id, 1)
     assert length(World.bridge(world, 1)) == 6
@@ -65,7 +65,7 @@ defmodule Colony.WorkersTest do
   end
 
   test "a lock never uses a carrier: the nearest spare body is the new body" do
-    {world, id} = World.join(start(), "Tester")
+    {world, id} = World.join(start())
     world = Sim.run(world, 300)
     carriers = Sim.workers(world, :carrier) |> Map.new()
     [cell | _] = Sim.open(world)
@@ -79,7 +79,7 @@ defmodule Colony.WorkersTest do
   end
 
   test "with no spare body, a lock is not possible, also when the colony has carriers" do
-    {world, id} = World.join(start(spare: 1, spare_low: 0), "Tester")
+    {world, id} = World.join(start(spare: 1, spare_low: 0))
     world = Sim.run(world, 200)
     world = Sim.lock!(world, id, hd(Sim.open(world)))
     assert World.spare(world) == 0
@@ -92,7 +92,7 @@ defmodule Colony.WorkersTest do
   end
 
   test "a carrier brings food from the nearest pile that it can walk to, and waits near the nest with no pile" do
-    {world, id} = World.join(start(), "Tester")
+    {world, id} = World.join(start())
     world = world |> Sim.run(200) |> Sim.cross!(id, 1)
     {world, ticks} = Sim.run_until(world, 600, &(&1.food_nest >= 12))
     assert ticks != nil
@@ -137,7 +137,7 @@ defmodule Colony.WorkersTest do
 
     test "with a pile that a body can walk to, the nest makes no spare body with no food" do
       cfg = [spare: 6, carriers: 0, carriers_per_crossing: 0, rivers: [{5, 5}, {9, 9}]]
-      {world, id} = World.join(start(cfg), "Tester")
+      {world, id} = World.join(start(cfg))
       world = Sim.cross!(world, id, 1)
       assert World.spare(world) == 1
       assert World.food_piles(world) != []
@@ -148,7 +148,7 @@ defmodule Colony.WorkersTest do
 
   describe "the nest follows the colony" do
     test "at each crossing the nest moves to the foot of the new bridge, and the old nest stays as a mark" do
-      {world, id} = World.join(start(carriers: 0, spare: 60), "Tester")
+      {world, id} = World.join(start(carriers: 0, spare: 60))
       grid = world.grid
       start_nest = world.nest
 
@@ -175,7 +175,7 @@ defmodule Colony.WorkersTest do
     end
 
     test "the carriers and the spare bodies get to the new place, and the carriers carry eggs" do
-      {world, id} = World.join(start(carriers: 12, spare: 40), "Tester")
+      {world, id} = World.join(start(carriers: 12, spare: 40))
       world = world |> Sim.run(300) |> Sim.cross!(id, 1)
       world = Sim.run(world, 600)
       world = Sim.cross!(world, id, 2)
@@ -219,13 +219,12 @@ defmodule Colony.WorkersTest do
 
     test "a player with food can bring it to the new nest" do
       {world, one} =
-        World.join(start(carriers: 0, spare: 40, rivers: [{5, 5}, {9, 9}, {9, 9}]), "One")
+        World.join(start(carriers: 0, spare: 40, rivers: [{5, 5}, {9, 9}, {9, 9}]))
 
-      {world, two} = World.join(world, "Two")
+      {world, two} = World.join(world)
       world = Sim.cross!(world, one, 1)
       # Two takes food at pile 1. Then One makes the crossing of river 2: the nest moves.
-      world = Sim.walk(world, two, world.piles[1].cell)
-      world = Sim.run(world, 1)
+      world = Sim.take_food!(world, two, 1)
       assert world.players[two].carry.units == 10
       old = world.nest
       world = Sim.cross!(world, one, 2)
@@ -234,7 +233,9 @@ defmodule Colony.WorkersTest do
       world = Sim.walk(world, two, world.nest)
       world = Sim.run(world, 1)
       assert world.players[two].carry == nil
-      assert world.food_nest == food + 10
+      # The new carriers of the crossing also bring food.
+      assert world.food_nest >= food + 10
+      assert world.people[world.players[two].person].food == 10
     end
   end
 
