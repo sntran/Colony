@@ -171,10 +171,14 @@ defmodule Colony.ContractMonitorTest do
     assert violation.expected == [["error", -1]]
   end
 
-  for seed <- 1..4 do
+  # Seeds 1 to 4: the workers move one cell at a time. Seeds 5 and 6: the workers flock
+  # (plan 0006). The contract sees a worker on the cell of its position.
+  for seed <- 1..6 do
     test "random messages of two players obey the contract, seed #{seed}" do
       :rand.seed(:exsss, unquote(seed))
-      context = start(seed: unquote(seed))
+      move = if unquote(seed) <= 4, do: :cells, else: :boids
+      context = start(seed: unquote(seed), worker_move: move)
+      assert Contract.Server.world(context.server).flock != nil == (move == :boids)
 
       # The contract has one river: the test stops at the crossing.
       replies =

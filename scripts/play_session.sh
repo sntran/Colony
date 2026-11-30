@@ -6,12 +6,17 @@
 #
 # The method is the method of scripts/remote_ssh_runner.sh in sntran/BEAM.com.
 #
-# Environment: MINUTES (60, 120 at most), HELPERS (0), PROBE_TRIES (60), and
-# for a test: CLOUDFLARED (a cloudflared that is there already) and BEAM_DIR
-# (a directory that has `mix` already). config/game.exs has the carriers and
-# the spare bodies at the start.
+# Environment: MINUTES (60, 120 at most), HELPERS (0), WORKER_MOVE (cells or
+# boids: how the workers move), PROBE_TRIES (60), and for a test: CLOUDFLARED
+# (a cloudflared that is there already) and BEAM_DIR (a directory that has
+# `mix` already). config/game.exs has the carriers and the spare bodies at the
+# start.
 set -u
-: "${MINUTES:=60}" "${HELPERS:=0}" "${PROBE_TRIES:=60}"
+: "${MINUTES:=60}" "${HELPERS:=0}" "${PROBE_TRIES:=60}" "${WORKER_MOVE:=cells}"
+case "$WORKER_MOVE" in
+    cells|boids) ;;
+    *) echo "play session: WORKER_MOVE is \"$WORKER_MOVE\", not cells or boids" >&2; exit 1 ;;
+esac
 [ "$MINUTES" -gt 120 ] && MINUTES=120
 [ "$MINUTES" -lt 1 ] && MINUTES=1
 TMP=${RUNNER_TEMP:-/tmp}
@@ -112,7 +117,7 @@ mix deps.get --only prod >> "$log" 2>&1 || { cat "$log"; exit 1; }
 mix compile >> "$log" 2>&1 || { cat "$log"; exit 1; }
 
 PORT=$PORT COLONY_HELPERS=$HELPERS COLONY_SAVE_FILE=$OUT/world.bin \
-    mix phx.server >> "$log" 2>&1 &
+    COLONY_WORKER_MOVE=$WORKER_MOVE mix phx.server >> "$log" 2>&1 &
 server_pid=$!
 if ! wait_for 'Running ColonyWeb.Endpoint' 300 "$log" "$server_pid" > /dev/null; then
     cat "$log"
@@ -158,9 +163,10 @@ fi
     echo "**https://$host/?story=1**"
     echo
     echo "- The session runs for $MINUTES minutes, with $HELPERS helpers. The world stops when no player is in it."
+    echo "- The workers move: $WORKER_MOVE (cells: one cell at a time; boids: as a flock)."
     echo "- At the end, the artifact of this run has the world file, the records of the bridges and the story."
 } >> "$summary"
-echo "play session: https://$host/ for $MINUTES minutes, $HELPERS helpers"
+echo "play session: https://$host/ for $MINUTES minutes, $HELPERS helpers, workers: $WORKER_MOVE"
 
 # Wait for the end of the session, or for the end of the server or of the tunnel.
 end=$(( $(date +%s) + MINUTES * 60 ))

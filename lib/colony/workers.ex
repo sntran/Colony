@@ -16,7 +16,8 @@ defmodule Colony.Workers do
     no open cell, a spare body moves at random near the nest.
 
   A worker is on one cell. It moves one cell at a time. The speed gives the ticks when a
-  worker moves.
+  worker moves. With `worker_move: :boids`, the workers move as a flock: see
+  `Colony.Flock`.
 
   The workers smell the food: no rule reads the scent. A carrier with food puts scent, and
   the scent is a picture of the road.
@@ -154,8 +155,10 @@ defmodule Colony.Workers do
   # ---------------------------------------------------------------------------
   # Food
 
+  @doc false
   # The nearest pile with food that the carrier can walk to: `{pile id, steps}` or nil.
-  defp near_pile(world, cell) do
+  # The flock (`Colony.Flock`) uses it too.
+  def near_pile(world, cell) do
     Enum.reduce(world.to_pile, nil, fn {id, way}, best ->
       with steps when steps != nil <- Map.get(way, cell),
            true <- best == nil or steps < elem(best, 1),

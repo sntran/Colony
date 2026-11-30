@@ -25,6 +25,13 @@ overrides =
   |> Enum.map(fn {key, value} -> {key, String.to_integer(value)} end)
 
 overrides =
+  case System.get_env("COLONY_WORKER_MOVE") do
+    "boids" -> [{:worker_move, :boids} | overrides]
+    "cells" -> [{:worker_move, :cells} | overrides]
+    _ -> overrides
+  end
+
+overrides =
   case System.get_env("COLONY_SAVE_FILE") do
     value when value in [nil, ""] -> overrides
     value -> [{:save_file, value} | overrides]

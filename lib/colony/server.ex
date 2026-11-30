@@ -258,6 +258,7 @@ defmodule Colony.Server do
     end
 
     if rem(world.tick, state.save_ticks) == 0, do: save_later(state.path, world)
+    world = if rem(world.tick, 10 * world.p.rate) == 0, do: log_flock(world), else: world
 
     time = System.monotonic_time(:microsecond) - start
     keep_time(%{state | world: world}, time)
@@ -267,6 +268,25 @@ defmodule Colony.Server do
   def terminate(_reason, state) do
     Store.save(state.path, World.to_save(state.world))
     Logger.info("World saved to #{state.path}.")
+    World.stop(state.world)
+  end
+
+  # Each 10 seconds, a line with the numbers of the flock: the play tests read it.
+  defp log_flock(world) do
+    case Colony.Flock.take_stats(world) do
+      {nil, world} ->
+        world
+
+      {stats, world} ->
+        Logger.info(
+          "flock: tick #{world.tick}, #{stats.steps} steps, #{stats.wet} positions in water, " <>
+            "the longest time that a carrier with a goal stood still #{stats.longest_still / world.p.rate} s, " <>
+            "moves on a bridge of one body: #{stats.north} north, #{stats.south} south, " <>
+            "food at the nest #{world.food_nest}"
+        )
+
+        world
+    end
   end
 
   # ---------------------------------------------------------------------------

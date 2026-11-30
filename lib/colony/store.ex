@@ -33,6 +33,14 @@ defmodule Colony.Store do
     :period,
     :records,
     :complete,
+    # The positions of the workers that flock: {id, kind, carry, mode, x, z}.
+    :positions,
+    :egg,
+    :idle,
+    :wait,
+    :food,
+    :fetch,
+    :bring,
     # A pile and an old nest.
     :id,
     :cell,

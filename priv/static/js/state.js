@@ -3,7 +3,7 @@
 // The server sends a snapshot, then the changes of each tick. This file reads them and
 // keeps the positions that the page draws. lib/colony/protocol.ex tells the format.
 
-import { Grid, GAP, LAND } from "./hex.js";
+import { Grid, GAP, LAND, ROW_STEP } from "./hex.js";
 import { colorOf, SPARE_COLOR, CARRIER_COLOR, HELPER_COLOR } from "./names.js";
 
 const MAX_WORKERS = 8192;
@@ -76,8 +76,20 @@ export class World {
       phase: new Float32Array(MAX_WORKERS),
       // The time that the worker did not move.
       still: new Float32Array(MAX_WORKERS),
+      // When the workers flock: the page draws a worker from the place `from` to its last
+      // position `to`, in the time of one tick from the time `at` of that position. `at`
+      // is -1 for a worker with no position yet.
+      fromX: new Float32Array(MAX_WORKERS),
+      fromZ: new Float32Array(MAX_WORKERS),
+      toX: new Float32Array(MAX_WORKERS),
+      toZ: new Float32Array(MAX_WORKERS),
+      at: new Float32Array(MAX_WORKERS),
     };
     this.workerEnd = 0;
+    // True when the workers flock: the server sends their positions, not their cells. The
+    // positions along the world (z) are from the first row of a window of the grid.
+    this.flock = false;
+    this.windowRow = 0;
     // The spare bodies and the carriers. A lock uses a spare body.
     this.spare = 0;
     this.carriers = 0;
@@ -168,6 +180,7 @@ export class World {
   reset() {
     this.workers.alive.fill(0);
     this.workerEnd = 0;
+    this.flock = false;
     this.players.clear();
     this.names.clear();
     this.locked.clear();
@@ -442,6 +455,35 @@ export class World {
           this.setGrid(new Grid(width, rows, rivers));
           break;
         }
+        case 16:
+          // The workers flock. Their positions along the world are from this row.
+          this.flock = true;
+          this.windowRow = view.getUint32(o, true);
+          o += 4;
+          break;
+        case 17: {
+          // The positions of the workers that moved.
+          const base = this.windowRow * ROW_STEP - 1;
+          for (let i = 0; i < count; i++) {
+            const id = view.getUint16(o, true);
+            const x = view.getUint16(o + 2, true) / 500 - 1;
+            const z = view.getUint16(o + 4, true) / 500 + base;
+            o += 6;
+            if (w.at[id] < 0 || snapshot) {
+              w.x[id] = x;
+              w.z[id] = z;
+            }
+            // From the place where the page draws the worker now, to the new position.
+            w.fromX[id] = w.x[id];
+            w.fromZ[id] = w.z[id];
+            w.toX[id] = x;
+            w.toZ[id] = z;
+            w.at[id] = this.time;
+            const cell = this.grid.cellAt(x, z);
+            if (cell >= 0) w.cell[id] = cell;
+          }
+          break;
+        }
         default:
           // A section that this page does not know. The page cannot continue with this message.
           return;
@@ -462,6 +504,7 @@ export class World {
       w.y[id] = grid.kind(cell) === GAP ? BRIDGE_HEIGHT : 0;
       w.heading[id] = hash01(id * 7 + this.tick) * 2 * Math.PI;
       w.phase[id] = hash01(id) * 6;
+      w.at[id] = -1;
     }
     w.alive[id] = 1;
     w.cell[id] = cell;
@@ -588,11 +631,34 @@ export class World {
       if (!w.alive[id]) continue;
       if (w.carrier[id]) carriers++;
       else spare++;
-      const cell = w.cell[id];
-      const dx = grid.x(cell) + this.offsetX(id, cell) - w.x[id];
-      const dz = grid.z(cell) + this.offsetZ(id, cell) - w.z[id];
+      let cell = w.cell[id];
+      let dx;
+      let dz;
+      if (this.flock && w.at[id] >= 0) {
+        // The worker goes from its place to its last position in the time of one tick.
+        const part = Math.min(1, (this.time - w.at[id]) * this.rate);
+        dx = w.fromX[id] + (w.toX[id] - w.fromX[id]) * part - w.x[id];
+        dz = w.fromZ[id] + (w.toZ[id] - w.fromZ[id]) * part - w.z[id];
+        const under = grid.cellAt(w.x[id] + dx, w.z[id] + dz);
+        if (under >= 0) cell = under;
+      } else {
+        dx = grid.x(cell) + this.offsetX(id, cell) - w.x[id];
+        dz = grid.z(cell) + this.offsetZ(id, cell) - w.z[id];
+      }
       const distance = Math.hypot(dx, dz);
-      if (distance > 8) {
+      if (this.flock && w.at[id] >= 0 && distance > 0.002) {
+        w.x[id] += dx;
+        w.z[id] += dz;
+        w.heading[id] = turnToward(w.heading[id], Math.atan2(dx, dz), dt * 14);
+        w.phase[id] += distance * 13;
+        w.still[id] = 0;
+      } else if (this.flock && w.at[id] >= 0) {
+        w.still[id] += dt;
+        if (far && !w.carrier[id] && w.still[id] > 0.35) {
+          w.heading[id] = turnToward(w.heading[id], Math.atan2(far[0] - w.x[id], far[1] - w.z[id]), dt * 5);
+          w.phase[id] += dt * (5 + 4 * hash01(id * 3));
+        }
+      } else if (distance > 8) {
         w.x[id] += dx;
         w.z[id] += dz;
       } else if (distance > 0.02) {

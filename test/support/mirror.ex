@@ -32,7 +32,9 @@ defmodule Colony.Mirror do
             old_nests: [],
             players: %{},
             names: %{},
-            people: %{}
+            people: %{},
+            # When the workers flock: the first row of the window of the grid of the boids.
+            window: nil
 
   @doc "Starts from a snapshot."
   def new(grid, <<tick::32-little, rest::binary>>) do
@@ -203,6 +205,19 @@ defmodule Colony.Mirror do
     rivers = mirror.rivers ++ rivers
     grid = Grid.build(grid.width, rows, grid.nest, rivers)
     {%{mirror | grid: grid, rows: rows, rivers: rivers}, rest}
+  end
+
+  defp record(mirror, 16, <<row::32-little, rest::binary>>), do: {%{mirror | window: row}, rest}
+
+  # A worker that flocks: its position, and the cell of that position.
+  defp record(mirror, 17, <<id::16-little, x::16-little, z::16-little, rest::binary>>) do
+    x = x / 500 - 1
+    z = z / 500 + mirror.window * Grid.row_step() - 1
+    worker = Map.fetch!(mirror.workers, id)
+    cell = Grid.cell_at(mirror.grid, x, z)
+
+    {%{mirror | workers: Map.put(mirror.workers, id, Map.merge(worker, %{x: x, z: z, cell: cell}))},
+     rest}
   end
 
   defp record(mirror, 14, <<nest::32-little, count::16-little, rest::binary>>) do

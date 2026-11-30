@@ -140,6 +140,20 @@ config :colony, :game,
   # A worker with no work stays this many cells or less from the nest.
   leash: 6,
 
+  # How the workers move: :cells (one cell at a time, on the shortest way) or :boids (a
+  # flock: each worker is a boid of the library `boids`, see Colony.Flock). The
+  # environment variable COLONY_WORKER_MOVE (cells or boids) changes it for one run.
+  worker_move: :cells,
+  # With :boids: the largest speed of a worker in cells each second, the distance that a
+  # worker sees, and the distance from the center of its goal at which a worker gets to
+  # the goal (0: only in a cell of the goal: the cell and the open cells beside it).
+  # A boid gets to its largest speed slowly, and it is slower at each turn: with 12, the
+  # mean speed of the carriers is 3 to 5 cells each second, and the colony gets the food
+  # of the workers that move one cell at a time (plan 0006, docs/decisions.md).
+  boids_speed: 12.0,
+  boids_perception: 1.5,
+  boids_arrive: 0.0,
+
   # Helpers: bodies that the server controls with the rules of a player.
   helpers: 0,
   # With `n` helpers, one helper locks each `helper_lock_seconds / n` seconds.

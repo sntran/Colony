@@ -171,7 +171,8 @@ defmodule Mix.Tasks.Colony.Load do
   # rules of the game.
   defp long_world(game, rivers, locked) do
     :rand.seed(:exsss, 2027)
-    {world, id} = World.join(World.new(Keyword.merge(game, helpers: 0)))
+    # Only the save of this world is necessary: its workers do not move.
+    {world, id} = World.join(World.new(Keyword.merge(game, helpers: 0, worker_move: :cells)))
 
     world =
       Stream.iterate(world, &place(&1, id))

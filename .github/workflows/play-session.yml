@@ -16,19 +16,22 @@ on:
       branch:
         description: The branch that has the game
         type: string
-        default: feat/0003-the-crossing
+        default: feat/0006-no-body-held
       minutes:
         description: How long the server runs (120 or fewer)
         type: number
         default: 60
-      workers:
-        description: The number of workers at the start
-        type: number
-        default: 30
       helpers:
         description: The number of helpers
         type: number
         default: 0
+      worker_move:
+        description: "How the workers move: cells (one cell at a time) or boids (as a flock)"
+        type: choice
+        options:
+          - cells
+          - boids
+        default: cells
 
 permissions:
   contents: read
@@ -61,8 +64,8 @@ jobs:
       - name: Run the server and the tunnel
         env:
           MINUTES: ${{ inputs.minutes }}
-          WORKERS: ${{ inputs.workers }}
           HELPERS: ${{ inputs.helpers }}
+          WORKER_MOVE: ${{ inputs.worker_move }}
         run: sh scripts/play_session.sh
       - name: Save the world file, the records and the story
         if: always()

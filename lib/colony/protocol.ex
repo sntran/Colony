@@ -38,6 +38,12 @@ defmodule Colony.Protocol do
       15 grid        the grid got more rivers: rows u16, the number of the first new river
                      u16, the number of new rivers u16, then for each new river: its first
                      row u16 and its width in each column, u8
+      16 window      the workers flock (`worker_move: :boids`): the first row of the window
+                     of the grid of the boids u32. In the snapshot, and in a tick when the
+                     window changes.
+      17 positions   the workers that moved: worker id u16, x u16, z u16. x is
+                     `(value + 1) * 500`. z is from the first row of the window:
+                     `(value - first row * sqrt(3) / 2 + 1) * 500`.
 
   A cell and a position along the world (z) are u32: a world with 1,000 rows or more has
   correct values. A position is `(value + 1) * 500`. A heading is a part of a full turn times 256.
@@ -69,6 +75,8 @@ defmodule Colony.Protocol do
   @piles 13
   @nest 14
   @grid 15
+  @window 16
+  @positions 17
 
   @doc "All the state, for a client that joins. `you` is the id of the player, or 0xFFFF."
   def snapshot(%World{} = world, you) do
@@ -113,6 +121,7 @@ defmodule Colony.Protocol do
       food(world),
       piles(world, Map.keys(world.piles)),
       nest(world),
+      flock(world, true, :all),
       players(world)
     ])
   end
@@ -153,6 +162,7 @@ defmodule Colony.Protocol do
       if(events.piles != [], do: piles(world, Enum.uniq(events.piles)), else: []),
       if(events.nest, do: nest(world), else: []),
       if(events.grid, do: grid(world, events.grid), else: []),
+      flock(world, events.window != false, events.positions),
       players(world)
     ])
   end
@@ -241,6 +251,30 @@ defmodule Colony.Protocol do
       end
 
     section(@piles, records)
+  end
+
+  # The window of the grid of the boids, and the positions of the workers that moved. With
+  # no flock: nothing.
+  defp flock(%{flock: nil}, _window?, _positions), do: []
+
+  defp flock(world, window?, :all) do
+    flock(world, window?, for({id, w} <- world.workers, do: {id, w.x, w.z}))
+  end
+
+  defp flock(world, window?, positions) do
+    r0 = Colony.Flock.first_row(world)
+    base = r0 * Colony.Grid.row_step() - 1
+
+    records =
+      for {id, x, z} <- Enum.uniq_by(positions, &elem(&1, 0)) do
+        <<id::16-little, position(x, 0xFFFF)::16-little,
+          min(0xFFFF, max(0, round((z - base) * 500)))::16-little>>
+      end
+
+    [
+      if(window?, do: <<@window::8, 1::16-little, r0::32-little>>, else: []),
+      section(@positions, records)
+    ]
   end
 
   defp nest(world) do

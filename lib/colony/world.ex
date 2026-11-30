@@ -21,7 +21,7 @@ defmodule Colony.World do
   - A person is the same person for always: the page gives a secret number at each join.
   """
 
-  alias Colony.{Grid, Guide, Helpers, Names, Support, Workers}
+  alias Colony.{Flock, Grid, Guide, Helpers, Names, Support, Workers}
 
   defstruct cfg: nil,
             p: nil,
@@ -36,8 +36,11 @@ defmodule Colony.World do
             # Workers: id => %{cell, kind, carry, mode}. `kind` is :carrier or :spare.
             # `carry` is nil, the number of a pile, or :egg. The mode of a carrier is :idle,
             # :food, {:egg, :fetch} or {:egg, :bring}. The mode of a spare body is :wait
-            # or :idle.
+            # or :idle. With a flock, a worker also has its position: x and z.
             workers: %{},
+            # The flock of the workers (`Colony.Flock`), or nil: the workers move one cell
+            # at a time.
+            flock: nil,
             # The number of workers of each kind.
             counts: %{carrier: 0, spare: 0},
             # Worker numbers that are free for a new worker.
@@ -126,7 +129,11 @@ defmodule Colony.World do
     grid: false,
     # The food takes of the players: {player id, reason, spare bodies}. The reason is
     # :guide (the guide shows the pile) or :stand (the body stood on the pile).
-    food_takes: []
+    food_takes: [],
+    # With a flock: the workers that moved, {id, x, z}, and the first row of a new window
+    # of the grid of the boids, or false.
+    positions: [],
+    window: false
   }
 
   # A player can keep this many cells of movement for later. It absorbs late messages.
@@ -185,7 +192,10 @@ defmodule Colony.World do
       helper_lock_ticks: Keyword.fetch!(cfg, :helper_lock_seconds) * rate,
       scent_max: Keyword.fetch!(cfg, :scent_max),
       scent_carry: Keyword.fetch!(cfg, :scent_carry),
-      decay_ticks: Keyword.fetch!(cfg, :scent_decay_seconds) * rate
+      decay_ticks: Keyword.fetch!(cfg, :scent_decay_seconds) * rate,
+      boids_speed: Keyword.get(cfg, :boids_speed, Keyword.fetch!(cfg, :speed)),
+      boids_perception: Keyword.get(cfg, :boids_perception, 1.5),
+      boids_arrive: Keyword.get(cfg, :boids_arrive, 0.0)
     }
 
     world = %__MODULE__{
@@ -202,15 +212,27 @@ defmodule Colony.World do
     counts =
       (saved && Map.get(saved, :workers)) || %{carrier: p.carriers, spare: p.spare}
 
+    world = world |> restore(saved) |> check_names()
+
+    # A save of a flock has the position of each worker.
+    world =
+      if world.workers == %{} do
+        world
+        |> place_workers(:carrier, counts.carrier)
+        |> place_workers(:spare, counts.spare)
+      else
+        world
+      end
+
     world
-    |> restore(saved)
-    |> check_names()
-    |> place_workers(:carrier, counts.carrier)
-    |> place_workers(:spare, counts.spare)
     |> refresh_structure()
     |> refresh_ways()
     |> set_helpers(p.helpers)
+    |> then(&if(Flock.on?(cfg), do: Flock.start(&1), else: &1))
   end
+
+  @doc "Stops the processes of the world: the flock of the workers, if the world has one."
+  def stop(%__MODULE__{} = world), do: Flock.stop(world)
 
   # ---------------------------------------------------------------------------
   # Save and load
@@ -241,6 +263,8 @@ defmodule Colony.World do
       food_nest: world.food_nest,
       food_credit: world.food_credit,
       workers: world.counts,
+      # With a flock: {id, kind, carry, mode, x, z} for each worker.
+      positions: positions(world),
       people: world.people,
       next_person: world.next_person,
       helper_food: world.helper_food,
@@ -286,10 +310,50 @@ defmodule Colony.World do
         period: saved.period,
         records: saved.records
     }
+    |> restore_positions(saved)
   end
 
   # No file, or a file of an older version of the game: a new world.
   defp restore(world, _saved), do: add_pile(world, 1)
+
+  defp positions(%{flock: nil}), do: nil
+
+  defp positions(world) do
+    for {id, w} <- Enum.sort(world.workers), do: {id, w.kind, w.carry, w.mode, w.x, w.z}
+  end
+
+  # The workers of a save of a flock, at their positions. Only if the numbers of the save
+  # are the numbers of the positions: the load test changes the numbers.
+  defp restore_positions(world, %{positions: [_ | _] = positions, workers: counts}) do
+    grid = world.grid
+
+    kept =
+      for {id, kind, carry, mode, x, z} <- positions,
+          cell = Grid.cell_at(grid, x, z),
+          cell != nil and walkable?(world, cell),
+          into: %{} do
+        {id, %{cell: cell, kind: kind, carry: carry, mode: mode, x: x, z: z}}
+      end
+
+    found = Enum.frequencies_by(kept, fn {_id, worker} -> worker.kind end)
+
+    if Map.get(found, :carrier, 0) == counts.carrier and Map.get(found, :spare, 0) == counts.spare and
+         Flock.on?(world.cfg) do
+      next = if kept == %{}, do: 0, else: Enum.max(Map.keys(kept)) + 1
+
+      %{
+        world
+        | workers: kept,
+          counts: %{carrier: counts.carrier, spare: counts.spare},
+          next_worker: next,
+          free_ids: Enum.reject(0..(next - 1)//1, &is_map_key(kept, &1))
+      }
+    else
+      world
+    end
+  end
+
+  defp restore_positions(world, _saved), do: world
 
   # The workers start near the nest.
   defp place_workers(world, kind, count) do
@@ -609,11 +673,15 @@ defmodule Colony.World do
 
   # The player gets the body of the spare body that is nearest to the locked body by
   # steps on foot. A carrier is never used.
+  # With a flock: the spare body nearest to the locked body by its position.
   defp take_body(world, id, player, cell) do
-    {worker_id, at} =
-      nearest_worker(world, cell, &(&1.kind == :spare)) || any_spare(world)
-
-    {x, z} = Grid.center(world.grid, at)
+    {worker_id, at, {x, z}} =
+      if world.flock do
+        Flock.nearest_spare(world, cell)
+      else
+        {worker_id, at} = nearest_worker(world, cell, &(&1.kind == :spare)) || any_spare(world)
+        {worker_id, at, Grid.center(world.grid, at)}
+      end
 
     player = %{
       player
@@ -937,6 +1005,8 @@ defmodule Colony.World do
 
     mode = if kind == :spare, do: :wait, else: :idle
     worker = %{cell: cell, kind: kind, carry: nil, mode: mode}
+    # With a flock, the worker has a position from the start.
+    worker = if world.flock, do: Flock.place(world, id, worker), else: worker
 
     world = %{
       world
@@ -944,6 +1014,7 @@ defmodule Colony.World do
         counts: Map.update!(world.counts, kind, &(&1 + 1))
     }
 
+    world = if world.flock, do: event(world, :positions, {id, worker.x, worker.z}), else: world
     if jump, do: event(world, :worker_set, {id, cell, flags(worker) + 2}), else: world
   end
 
@@ -1272,9 +1343,12 @@ defmodule Colony.World do
     |> each_second()
     |> step_players()
     |> Helpers.step()
-    |> Workers.step()
+    |> move_workers()
     |> take_events()
   end
+
+  defp move_workers(%{flock: nil} = world), do: Workers.step(world)
+  defp move_workers(world), do: Flock.step(world)
 
   @doc "Returns `{world, events}` and removes the events from the world."
   def take_events(%__MODULE__{} = world) do
