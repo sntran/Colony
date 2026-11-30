@@ -74,6 +74,9 @@ defmodule Colony.World do
             # {player id, cell}: the claim of the player on that cell ended after
             # `claim_seconds`. The player cannot claim the cell again while its guide shows it.
             spent: MapSet.new(),
+            # The open cell that the guide of each player showed at the last tick, with the
+            # things that the guide used: id => {key, {cell, steps, distance} or nil}.
+            wants: %{},
             # The time of the first lock of each bridge: river => time.
             first_lock: %{},
             # The cell of the nest. The nest moves at each crossing.
@@ -1403,14 +1406,30 @@ defmodule Colony.World do
 
   defp refresh_claims(world) do
     tick = world.tick
+    # The guide changes only when one of these things changes: then the server asks it
+    # again. Thus a body that stays in its cell costs no search on foot.
+    common =
+      {world.lock_count, map_size(world.locked), world.stage, spare(world) > 0,
+       spare(world) < map_size(world.players), map_size(world.to_pile)}
 
-    wants =
-      for {id, player} <- world.players,
-          player.carry == nil,
-          {:open, cell, _stand, path} <- [Guide.target(world, player, id)] do
-        {cx, cz} = Grid.center(world.grid, cell)
-        {id, cell, length(path), :math.sqrt((player.x - cx) ** 2 + (player.z - cz) ** 2)}
-      end
+    {wants, cache} =
+      Enum.reduce(world.players, {[], %{}}, fn {id, player}, {wants, cache} ->
+        taken = for {cell, {other, _}} <- world.claims, other != id, do: cell
+        key = {common, player.cell, player.carry == nil, player.last, Enum.sort(taken)}
+
+        want =
+          case world.wants do
+            %{^id => {^key, want}} -> want
+            _ -> want(world, id, player)
+          end
+
+        wants =
+          if want, do: [{id, elem(want, 0), elem(want, 1), elem(want, 2)} | wants], else: wants
+
+        {wants, Map.put(cache, id, {key, want})}
+      end)
+
+    world = %{world | wants: cache}
 
     shown = Map.new(wants, fn {id, cell, _steps, _distance} -> {id, cell} end)
     spent = MapSet.filter(world.spent, fn {id, cell} -> Map.get(shown, id) == cell end)
@@ -1444,6 +1463,17 @@ defmodule Colony.World do
   end
 
   defp owners(claims), do: Map.new(claims, fn {cell, {id, _since}} -> {cell, id} end)
+
+  # The open cell that the guide of the player shows: {cell, steps, distance}, or nil.
+  defp want(world, id, player) do
+    with nil <- player.carry,
+         {:open, cell, _stand, path} <- Guide.target(world, player, id) do
+      {cx, cz} = Grid.center(world.grid, cell)
+      {cell, length(path), :math.sqrt((player.x - cx) ** 2 + (player.z - cz) ** 2)}
+    else
+      _ -> nil
+    end
+  end
 
   defp move_workers(%{flock: nil} = world), do: Workers.step(world)
   defp move_workers(world), do: Flock.step(world)

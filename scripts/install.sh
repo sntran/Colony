@@ -67,7 +67,9 @@ chmod 755 "$OPT/beam/beam.com"
 for name in erl elixir mix iex; do ln -sf beam.com "$OPT/beam/$name"; done
 
 say "the release"
-BUILD=$(mktemp -d)
+# Not in /tmp: beam.com writes a small loader into HOME and runs it, and on some machines
+# /tmp does not allow programs.
+BUILD=$(mktemp -d "$OPT/build.XXXXXX")
 # A copy of the repository with no build files, so that the release is new.
 tar -C "$SRC" --exclude=./_build --exclude=./deps --exclude=./tmp --exclude=./app \
     --exclude=./.git -cf - . | tar -C "$BUILD" -xf -
@@ -102,9 +104,11 @@ HOME=$DATA
 RELEASE_TMP=$DATA/tmp
 EOF
 fi
+chmod 755 "$ETC" "$OPT"
 chmod 640 "$ENV_FILE"
 chown root:colony "$ENV_FILE"
 chown -R colony:colony "$DATA"
+chmod 750 "$DATA" "$DATA/copies" "$DATA/tmp"
 
 say "the service"
 cat > /etc/systemd/system/colony.service <<EOF

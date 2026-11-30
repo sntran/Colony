@@ -6,6 +6,7 @@ defmodule Mix.Tasks.Colony.Load do
 
       mix colony.load [--seconds 300] [--rivers 20] [--locked 2000] [--carriers 150]
                       [--spare 200] [--clients 20] [--helpers 8] [--port 4010]
+                      [--release PATH]
 
   The task makes a long world first: the colony crosses `rivers` rivers, and it has
   `locked` locked bodies or more. The locks of this world go fast, with no walk. Then the
@@ -17,6 +18,11 @@ defmodule Mix.Tasks.Colony.Load do
 
   At the end the task prints the tick time (median, 95th and 99th percentile), the memory,
   and the bytes each second for each client.
+
+  With `--release PATH` (for example `_build/prod/rel/colony`), the server is the release:
+  the task starts `PATH/bin/server` with the settings in the environment, and reads the
+  tick times and the memory of the server with distributed Erlang. `COLONY_ERL` is the
+  link "erl" to beam.com (the default: "erl" in PATH).
   """
 
   use Mix.Task
@@ -35,7 +41,8 @@ defmodule Mix.Tasks.Colony.Load do
           spare: :integer,
           clients: :integer,
           helpers: :integer,
-          port: :integer
+          port: :integer,
+          release: :string
         ]
       )
 
@@ -74,17 +81,15 @@ defmodule Mix.Tasks.Colony.Load do
     :ok =
       Store.save(save_file, %{World.to_save(world) | workers: %{carrier: carriers, spare: spare}})
 
-    endpoint =
-      :colony
-      |> Application.get_env(ColonyWeb.Endpoint, [])
-      |> Keyword.merge(http: [ip: {127, 0, 0, 1}, port: port], server: true)
-
-    Application.put_env(:colony, ColonyWeb.Endpoint, endpoint)
-    Logger.configure(level: :warning)
-    Mix.Task.run("app.start")
+    server =
+      if opts[:release] do
+        start_release(opts[:release], port, save_file, carriers, spare, helpers, clients)
+      else
+        start_here(port)
+      end
 
     rate = Keyword.fetch!(game, :tick_rate)
-    world = :sys.get_state(Server).world
+    world = World.new(Keyword.merge(game, helpers: 0), Store.load(save_file) |> elem(1))
     nest = Grid.center(world.grid, world.nest)
 
     Mix.shell().info(
@@ -103,12 +108,12 @@ defmodule Mix.Tasks.Colony.Load do
 
     # The first seconds are the start of the clients. They are not in the result.
     Process.sleep(3000)
-    Server.stats(reset: true)
+    server.stats.(reset: true)
     for pid <- pids, do: send(pid, :reset)
     started = System.monotonic_time(:millisecond)
 
-    memory = sample_memory(started + seconds * 1000, [])
-    stats = Server.stats()
+    memory = sample_memory(server, started + seconds * 1000, [])
+    stats = server.stats.([])
     elapsed = (System.monotonic_time(:millisecond) - started) / 1000
 
     for pid <- pids, do: send(pid, :report)
@@ -122,19 +127,97 @@ defmodule Mix.Tasks.Colony.Load do
         end
       end
 
+    server.stop.()
     File.rm(save_file)
     print(stats, memory, reports, elapsed, rate)
   end
 
-  defp sample_memory(until, samples) do
-    sample = :erlang.memory(:total)
+  # The server in this VM.
+  defp start_here(port) do
+    endpoint =
+      :colony
+      |> Application.get_env(ColonyWeb.Endpoint, [])
+      |> Keyword.merge(http: [ip: {127, 0, 0, 1}, port: port], server: true)
+
+    Application.put_env(:colony, ColonyWeb.Endpoint, endpoint)
+    Logger.configure(level: :warning)
+    Mix.Task.run("app.start")
+
+    %{
+      stats: fn opts -> Server.stats(opts) end,
+      memory: fn -> :erlang.memory(:total) end,
+      stop: fn -> :ok end
+    }
+  end
+
+  # The release in its own VM: bin/server with the settings in the environment. This VM is
+  # a node of distributed Erlang, to read the numbers of the server.
+  defp start_release(path, port, save_file, carriers, spare, helpers, clients) do
+    path = Path.expand(path)
+    cookie = path |> Path.join("releases/COOKIE") |> File.read!() |> String.trim()
+    name = "colony_load_#{System.unique_integer([:positive])}"
+    {:ok, _} = Node.start(:"load_#{name}", :shortnames)
+    Node.set_cookie(String.to_atom(cookie))
+    {:ok, host} = :inet.gethostname()
+    node = :"#{name}@#{host}"
+
+    env = [
+      {"PORT", "#{port}"},
+      {"COLONY_SAVE_FILE", save_file},
+      {"COLONY_CARRIERS", "#{carriers}"},
+      {"COLONY_SPARE", "#{spare}"},
+      {"COLONY_HELPERS", "#{helpers}"},
+      {"COLONY_SEED", "2027"},
+      {"COLONY_MAX_PLAYERS", "#{max(clients + 10, 20)}"},
+      {"COLONY_JOINS_PER_MINUTE", "1000"},
+      {"COLONY_NODE", name},
+      {"SECRET_KEY_BASE", Base.encode64(:crypto.strong_rand_bytes(48))}
+    ]
+
+    env = for {k, v} <- env, do: {String.to_charlist(k), String.to_charlist(v)}
+
+    port_ref =
+      Port.open({:spawn_executable, String.to_charlist(Path.join(path, "bin/server"))}, [
+        :binary,
+        :exit_status,
+        env: env
+      ])
+
+    wait_node(node, 120)
+    Mix.shell().info("The release runs as the node #{node}.")
+
+    %{
+      stats: fn opts -> :erpc.call(node, Colony.Server, :stats, [opts]) end,
+      memory: fn -> :erpc.call(node, :erlang, :memory, [:total]) end,
+      stop: fn ->
+        :erpc.call(node, :init, :stop, [])
+        Port.close(port_ref)
+      end
+    }
+  end
+
+  defp wait_node(node, 0), do: Mix.raise("The release did not start as #{node}.")
+
+  defp wait_node(node, tries) do
+    if Node.connect(node) == true and
+         :erpc.call(node, Process, :whereis, [Colony.Server]) != nil and
+         :erpc.call(node, Process, :whereis, [ColonyWeb.Endpoint]) != nil do
+      :ok
+    else
+      Process.sleep(1000)
+      wait_node(node, tries - 1)
+    end
+  end
+
+  defp sample_memory(server, until, samples) do
+    sample = server.memory.()
     left = until - System.monotonic_time(:millisecond)
 
     if left <= 0 do
       [sample | samples]
     else
       Process.sleep(min(left, 5000))
-      sample_memory(until, [sample | samples])
+      sample_memory(server, until, [sample | samples])
     end
   end
 
