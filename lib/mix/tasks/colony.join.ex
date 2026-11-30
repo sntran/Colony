@@ -51,7 +51,13 @@ defmodule Mix.Tasks.Colony.Join do
       transport,
       socket,
       1,
-      JSON.encode!(["1", "1", "world", "phx_join", %{secret: secret}])
+      JSON.encode!([
+        "1",
+        "1",
+        "world",
+        "phx_join",
+        %{secret: secret, version: Colony.Version.protocol()}
+      ])
     )
 
     # The numbers of the person: the name that the server gave.

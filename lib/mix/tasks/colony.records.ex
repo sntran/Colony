@@ -28,15 +28,10 @@ defmodule Mix.Tasks.Colony.Records do
         {:ok, %{version: ^version} = saved} ->
           # The story needs the rivers. The world of the file gives them. No worker and no
           # helper is necessary.
-          world =
-            World.new(Keyword.merge(cfg, helpers: 0), %{saved | workers: %{carrier: 0, spare: 0}})
-
-          story = World.story(world)
-
-          %{
-            records: Enum.map(world.records, &Protocol.record/1),
-            story: %{story | time: List.last([story.start | Enum.map(story.locks, & &1.time)])}
-          }
+          cfg
+          |> Keyword.merge(helpers: 0, worker_move: :cells)
+          |> World.new(%{saved | workers: %{carrier: 0, spare: 0}, positions: nil})
+          |> Protocol.export()
 
         _ ->
           %{records: [], story: nil}

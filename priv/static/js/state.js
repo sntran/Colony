@@ -108,6 +108,10 @@ export class World {
     // "wider" phase, the gain tells how much a body there helps.
     this.open = new Map();
     this.openBest = 0;
+    // The claims of the open cells: cell => player id. This number changes each time the
+    // claims change.
+    this.claims = new Map();
+    this.claimsKey = 0;
     // The nest and the nests before it: { cell, land }.
     this.nest = 0;
     this.oldNests = [];
@@ -123,6 +127,7 @@ export class World {
     // The server sends these numbers in the first message.
     this.foodTouch = 0;
     this.standTicks = 0;
+    this.crossingTime = 3;
     // The river that the colony builds a bridge across now.
     this.stage = 1;
     // This number changes each time the grid gets more rivers.
@@ -187,6 +192,8 @@ export class World {
     this.lockInfo.clear();
     this.open = new Map();
     this.openBest = 0;
+    this.claims = new Map();
+    this.claimsKey++;
     this.piles.clear();
     this.structure++;
     this.scent.fill(0);
@@ -247,7 +254,9 @@ export class World {
           // ticks, takes food.
           this.foodTouch = view.getUint8(o) / 100;
           this.standTicks = view.getUint8(o + 1);
-          o += 2;
+          // The camera shows the bridge of a crossing for this many seconds.
+          this.crossingTime = view.getUint8(o + 2) / this.rate;
+          o += 3;
           break;
         }
         case 2:
@@ -453,6 +462,17 @@ export class World {
             o += 2 + width;
           }
           this.setGrid(new Grid(width, rows, rivers));
+          break;
+        }
+        case 18: {
+          // All the claims of the open cells.
+          const claims = new Map();
+          for (let i = 0; i < count; i++) {
+            claims.set(view.getUint32(o, true), view.getUint16(o + 4, true));
+            o += 6;
+          }
+          this.claims = claims;
+          this.claimsKey++;
           break;
         }
         case 16:

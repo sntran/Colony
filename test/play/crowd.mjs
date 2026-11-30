@@ -16,6 +16,7 @@ import { Guide } from "../../priv/static/js/guide.js";
 import { Player } from "../../priv/static/js/player.js";
 import { viewOf, project, PLAYER_CAMERA } from "../../priv/static/js/view.js";
 import { NewPlayer } from "./newplayer.mjs";
+import { PROTOCOL } from "../../priv/static/js/version.js";
 
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), "../..");
 const { Socket } = await import(pathToFileURL(path.join(root, "deps/phoenix/priv/static/phoenix.mjs")).href);
@@ -57,7 +58,7 @@ export class Client {
     this.socket = new Socket(`${BASE}/socket`, { transport: WebSocket });
     this.socket.connect();
     const secret = Array.from({ length: 24 }, () => "abcdefghijklmnopqrstuvwxyz0123456789"[Math.floor(Math.random() * 36)]).join("");
-    this.channel = this.socket.channel("world", { secret });
+    this.channel = this.socket.channel("world", { secret, version: PROTOCOL });
     this.player = new Player(this.world, this.guide, {
       move: (buffer) => this.channel.push("m", buffer),
       lock: (cell, at) =>

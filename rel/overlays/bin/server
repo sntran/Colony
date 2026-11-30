@@ -1,0 +1,28 @@
+#!/bin/sh
+# Starts the release of the game server with beam.com: one file with Erlang/OTP and
+# Elixir. beam.com has no folder "erts", thus the usual start script of a release
+# (bin/colony) cannot run it. This script runs beam.com as `erl` with the boot file of
+# the release. See docs/deploy.md.
+#
+# Environment: COLONY_ERL, the path of a link with the name "erl" to beam.com (the default
+# is "erl" in PATH), and the settings of config/runtime.exs: PORT, COLONY_HOST,
+# COLONY_SAVE_FILE, COLONY_COPY_DIR, SECRET_KEY_BASE, COLONY_MAX_PLAYERS.
+# With COLONY_NODE (for example "colony"), the server is a node of distributed Erlang with
+# that short name and the cookie of releases/COOKIE: `rpc` of the load test uses it.
+set -e
+SELF=$(readlink -f "$0")
+RELEASE_ROOT=$(dirname "$(dirname "$SELF")")
+RELEASE_VSN=$(cut -d' ' -f2 "$RELEASE_ROOT/releases/start_erl.data")
+REL_VSN_DIR="$RELEASE_ROOT/releases/$RELEASE_VSN"
+RELEASE_NAME=colony
+RELEASE_SYS_CONFIG="$REL_VSN_DIR/sys"
+RELEASE_TMP="${RELEASE_TMP:-$RELEASE_ROOT/tmp}"
+export RELEASE_ROOT RELEASE_VSN RELEASE_NAME RELEASE_SYS_CONFIG RELEASE_TMP
+NODE=""
+if [ -n "${COLONY_NODE:-}" ]; then
+    NODE="-sname $COLONY_NODE -setcookie $(cat "$RELEASE_ROOT/releases/COOKIE")"
+fi
+# shellcheck disable=SC2086
+exec "${COLONY_ERL:-erl}" -noshell -noinput -mode embedded $NODE \
+    -boot "$REL_VSN_DIR/start" -boot_var RELEASE_LIB "$RELEASE_ROOT/lib" \
+    -config "$REL_VSN_DIR/sys" -args_file "$REL_VSN_DIR/vm.args"

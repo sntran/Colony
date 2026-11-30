@@ -64,6 +64,8 @@ defmodule Colony.FoodTest do
 
   test "2. a body stands on a pile for 1 second: it takes food; for 0.9 seconds: no food" do
     {world, id} = crossed(spare: 30, carriers_per_crossing: 0)
+    # After the 3 seconds of the camera at the crossing (plan 0007).
+    world = Sim.run(world, world.p.crossing_ticks)
     pile = world.piles[1]
     assert world.p.stand_ticks == 10
     assert {:open, _, _, _} = Guide.target(world, world.players[id])
@@ -91,6 +93,34 @@ defmodule Colony.FoodTest do
     assert world.players[id].stand == nil
     world = world |> place(id, center) |> Sim.run(5)
     assert world.players[id].carry == nil
+  end
+
+  test "plan 0007: no stand take in the 3 seconds after a crossing; the count starts after them" do
+    {world, id} = crossed(spare: 30, carriers_per_crossing: 0)
+    assert world.p.crossing_ticks == 30
+    start = world.crossed_at
+    assert is_integer(start) and world.tick - start < 10
+    center = Grid.center(world.grid, world.piles[1].cell)
+    assert {:open, _, _, _} = Guide.target(world, world.players[id], id)
+
+    # The body stands on the pile from now. No take until 3 seconds after the crossing and
+    # 1 second more.
+    world = place(world, id, center)
+
+    {world, takes} =
+      Enum.reduce(1..(start + 39 - world.tick)//1, {world, []}, fn _, {world, takes} ->
+        world = place(world, id, center)
+        {world, events} = World.tick(world)
+        {world, takes ++ events.food_takes}
+      end)
+
+    assert world.tick == start + 39
+    assert takes == []
+    assert world.players[id].carry == nil
+
+    {world, events} = World.tick(place(world, id, center))
+    assert [{^id, :stand, _spare}] = events.food_takes
+    assert world.players[id].carry != nil
   end
 
   test "3. a body whose guide shows the pile touches the pile: it takes food" do

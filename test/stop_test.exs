@@ -47,7 +47,10 @@ defmodule Colony.StopTest do
     assert moving(world()) == before
 
     {:ok, _reply, look} =
-      subscribe_and_join(socket(ColonyWeb.UserSocket), "world", %{"look" => true})
+      subscribe_and_join(socket(ColonyWeb.UserSocket), "world", %{
+        "look" => true,
+        "version" => Colony.Version.protocol()
+      })
 
     assert_push("s", {:binary, _snapshot})
     Process.sleep(2500)
@@ -56,7 +59,10 @@ defmodule Colony.StopTest do
 
     # A person joins: the world moves.
     {:ok, _reply, person} =
-      subscribe_and_join(socket(ColonyWeb.UserSocket), "world", %{"name" => "Ada"})
+      subscribe_and_join(socket(ColonyWeb.UserSocket), "world", %{
+        "name" => "Ada",
+        "version" => Colony.Version.protocol()
+      })
 
     Process.sleep(1500)
     {tick, units, _workers} = moving(world())

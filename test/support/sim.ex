@@ -162,11 +162,13 @@ defmodule Colony.Sim do
 
   @doc """
   The player walks to the pile `k` and takes food: if the guide does not show the pile,
-  the body stands on it for `stand_seconds`. Returns the world.
+  the body stands on it for `stand_seconds` (after a crossing, also for
+  `crossing_seconds`). Returns the world.
   """
   def take_food!(world, id, k) do
     world = walk(world, id, world.piles[k].cell)
-    {world, ticks} = run_until(world, world.p.stand_ticks + 2, &(&1.players[id].carry != nil))
+    limit = world.p.stand_ticks + world.p.crossing_ticks + 2
+    {world, ticks} = run_until(world, limit, &(&1.players[id].carry != nil))
     true = ticks != nil
     world
   end

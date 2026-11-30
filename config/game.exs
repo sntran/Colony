@@ -100,12 +100,21 @@ config :colony, :game,
   # pile for `stand_seconds` takes food also. A body that walks across a pile takes none.
   food_touch: 0.75,
   stand_seconds: 1,
+  # At a crossing, the camera of the page shows the full bridge for this many seconds. In
+  # that time a body does not take food by standing: the count starts after that time.
+  crossing_seconds: 3,
   # A player puts the food into the nest at this distance.
   nest_touch: 1.5,
   # The units that a player carries.
   player_food: 10,
   # A person gets one new name each this many seconds at the most.
   rename_seconds: 2,
+  # The world takes this many persons at the most. A join from one address: this many
+  # each minute at the most (plan 0007).
+  max_players: 20,
+  joins_per_minute: 10,
+  # A claim of an open cell ends after this many seconds (plan 0007, 4.1).
+  claim_seconds: 8,
 
   # The first body of a bridge locks this many columns or less from the column of the pile.
   # With no bridge, the spare bodies wait at the edge of the land, below these cells.
@@ -167,6 +176,13 @@ config :colony, :game,
 
   # Save.
   save_seconds: 30,
+  # The copies of the world (plan 0007): each `copy_seconds` to the folder `copy_dir`
+  # (nil: no copies). The copies of the hours stay for 7 days, of the days for 90 days.
+  # The environment variable COLONY_COPY_DIR sets the folder.
+  copy_dir: nil,
+  copy_seconds: 3600,
+  copy_hour_days: 7,
+  copy_day_days: 90,
   save_file: "priv/data/world.bin",
 
   # The seed of the ground and of the river. Use nil for a random seed in a new world.

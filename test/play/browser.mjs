@@ -118,6 +118,15 @@ export async function open(browser, query = "", wait = true, before = null) {
     });
   };
 
+  // The title screen comes first. A person taps "Play": the body comes into the world.
+  if (wait && !/(story|demo)=1/.test(query)) {
+    const titled = await page.evaluate(() => !document.getElementById("title").hidden);
+    if (titled) {
+      await tapOn("play");
+      await page.waitForFunction(() => window.colony.world.me.alive && window.colony.net.look === false, null, { timeout: 20000 });
+    }
+  }
+
   return { context, page, touch, stick, tapLock, tapOn, state, shot, errors };
 }
 

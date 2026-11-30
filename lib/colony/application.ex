@@ -8,7 +8,7 @@ defmodule Colony.Application do
     world = if Application.get_env(:colony, :start_world, true), do: [Colony.Server], else: []
 
     children =
-      [{Phoenix.PubSub, name: Colony.PubSub}] ++ world ++ [ColonyWeb.Endpoint]
+      [{Phoenix.PubSub, name: Colony.PubSub}, Colony.Joins] ++ world ++ [ColonyWeb.Endpoint]
 
     Supervisor.start_link(children, strategy: :one_for_one, name: Colony.Supervisor)
   end

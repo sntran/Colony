@@ -1,8 +1,12 @@
 defmodule ColonyWeb.Endpoint do
   use Phoenix.Endpoint, otp_app: :colony
 
-  socket("/socket", ColonyWeb.UserSocket, websocket: true, longpoll: false)
+  socket("/socket", ColonyWeb.UserSocket,
+    websocket: [connect_info: [:peer_data, :x_headers]],
+    longpoll: false
+  )
 
+  plug(ColonyWeb.Health)
   plug(ColonyWeb.Static)
   plug(:not_found)
 

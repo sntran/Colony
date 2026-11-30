@@ -523,12 +523,17 @@ export class Story {
   }
 
   // Saves the picture: the share function of the phone if the browser has it, or a file.
+  // With `share(blob, name)` (the share sheet of the app), that function does it.
   // Returns "share", "file" or "none".
-  async save(draw) {
+  async save(draw, share = null) {
     const blob = await this.picture(draw);
     if (!blob) return "none";
     this.pictureSize = blob.size;
     const name = `colony-${new Date().toISOString().slice(0, 10)}.jpg`;
+    if (share) {
+      await share(blob, name);
+      return "share";
+    }
     const file = typeof File === "function" ? new File([blob], name, { type: "image/jpeg" }) : null;
     if (file && navigator.canShare && navigator.canShare({ files: [file] })) {
       try {

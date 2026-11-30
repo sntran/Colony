@@ -61,7 +61,10 @@ defmodule Mix.Tasks.Colony.Load do
         spare_max: max(spare, 200),
         helpers: helpers,
         save_file: save_file,
-        seed: 2027
+        seed: 2027,
+        # All the clients come from this machine.
+        max_players: max(clients + 10, 20),
+        joins_per_minute: 1000
       )
 
     Application.put_env(:colony, :game, game)
@@ -216,7 +219,8 @@ defmodule Mix.Tasks.Colony.Load do
 
     rest = handshake(socket, "")
     name = "Load #{String.pad_leading(Integer.to_string(n), 2, "0")}"
-    send_frame(socket, 1, JSON.encode!(["1", "1", "world", "phx_join", %{name: name}]))
+    join = %{name: name, version: Colony.Version.protocol()}
+    send_frame(socket, 1, JSON.encode!(["1", "1", "world", "phx_join", join]))
     :inet.setopts(socket, active: true)
 
     {x, z} = nest

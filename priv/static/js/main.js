@@ -13,13 +13,16 @@ import { Effects } from "./fx.js";
 import { PLAYER_CAMERA } from "./view.js";
 import { mySecret, colorOf, cssColor, HELPER_COLOR } from "./names.js";
 import { SIGNS, putSigns, sign } from "./signs.js";
+import { Shell, lastName, keepName, forgetLocal, inApp } from "./shell.js";
 
 const params = new URLSearchParams(location.search);
 // "?story=1" shows the story with no body in the world. "?demo=1" shows the story one
 // time, then the live world with a slow camera. These pages only look.
 const storyPage = params.get("story") === "1";
 const demoPage = params.get("demo") === "1";
-const look = storyPage || demoPage;
+const onlyLook = storyPage || demoPage;
+// The title screen comes first: the page looks at the live world until "Play".
+let look = true;
 const showStats = params.get("stats") === "1";
 // "?scale=1" sets the number of canvas pixels for each page pixel and stops the automatic change.
 const fixedScale = parseFloat(params.get("scale")) || 0;
@@ -46,7 +49,7 @@ const setTouch = () => {
 };
 if (matchMedia("(pointer: coarse)").matches) setTouch();
 window.addEventListener("touchstart", setTouch, { once: true, passive: true });
-if (look) document.body.classList.add("look");
+if (onlyLook) document.body.classList.add("look");
 
 // The sound starts at the first touch or at the first key.
 for (const event of ["pointerdown", "keydown"]) window.addEventListener(event, () => sound.start(), { capture: true, passive: true });
@@ -54,6 +57,8 @@ for (const event of ["pointerdown", "keydown"]) window.addEventListener(event, (
 function showName() {
   $("name").textContent = me.name;
   $("swatch").style.background = cssColor(me.color);
+  // The title screen shows this name next time: "Play as" and the name.
+  if (!look) keepName(me.name);
 }
 showName();
 
@@ -72,8 +77,15 @@ let gridKey = -1;
 const guide = new Guide(world);
 let player;
 
+// The time of the last message of the world, and the state of the connection.
+let lastMessage = performance.now();
+let socketOpen = false;
+let closedAt = performance.now();
+let everOpen = false;
+
 const net = new Net(look, {
   snapshot(buffer) {
+    lastMessage = performance.now();
     world.snapshot(buffer);
     if (seed !== world.seed || gridKey !== world.gridKey) {
       seed = world.seed;
@@ -96,6 +108,7 @@ const net = new Net(look, {
     $("top").hidden = false;
   },
   tick(buffer) {
+    lastMessage = performance.now();
     // A test stops the time of the page for a screenshot: the ticks wait.
     if (frozen) held.push(buffer);
     else world.applyTick(buffer);
@@ -112,10 +125,63 @@ const net = new Net(look, {
     if (record.first) crossing(record);
     else if (story.phase === "end") showStory();
   },
-  status(text) {
-    $("status").hidden = text === "" && world.ready;
+  connection(open) {
+    if (open && !socketOpen) everOpen = true;
+    if (!open && socketOpen) closedAt = performance.now();
+    if (!open && !everOpen && !onlyLook) shell.setConnection("noAnswer");
+    socketOpen = open;
+    $("status").hidden = open && world.ready;
+  },
+  refused(reason) {
+    shell.refused(reason);
   },
 }, mySecret());
+
+// The title screen, the screens of the connection and the settings.
+const shell = new Shell({
+  play: startPlay,
+  forget: async () => {
+    const reply = await net.forget();
+    if (reply) forgetLocal();
+    return Boolean(reply);
+  },
+  sound: (on) => {
+    sound.start();
+    if (sound.on !== on) sound.toggle();
+    showSound();
+  },
+  soundOn: () => sound.on,
+});
+if (onlyLook) look = true;
+else shell.showTitle(lastName());
+
+// The service worker keeps the files of the page for a load with no network. The app has
+// the files in it: it needs no worker.
+if ("serviceWorker" in navigator && !inApp() && location.protocol.startsWith("http")) {
+  navigator.serviceWorker.register("/sw.js").catch(() => {});
+}
+
+// "Play": the page leaves the world as a viewer and joins it as a player.
+function startPlay() {
+  if (!look || onlyLook) return;
+  look = false;
+  shell.hideTitle();
+  sound.start();
+  net.play();
+  shell.keepAwake(true);
+}
+
+// No message for 1.5 seconds: the world is dim and the sign "Connecting" shows. After 30
+// seconds: the screen "The game server does not answer". A player gets a tick each 0.1
+// seconds; a page that only looks gets ticks only while a person plays, thus for it only
+// the connection counts.
+function watchConnection(now) {
+  if (shell.reason || shell.state === "noNetwork") return;
+  let gone = socketOpen ? 0 : now - closedAt;
+  if (socketOpen && !look && net.ready) gone = now - lastMessage;
+  if (shell.state === "noAnswer" && !everOpen) return;
+  shell.setConnection(gone > 30000 ? "noAnswer" : gone > 1500 ? "connecting" : "ok");
+}
 
 player = new Player(world, guide, {
   move: (buffer) => net.move(buffer),
@@ -202,6 +268,7 @@ let crossingsShown = 0;
 
 function crossing(record) {
   crossingsShown++;
+  if (!look) shell.vibrate("crossing");
   // The story has a new part: its button flashes for some seconds.
   again($("storyButton"), "news");
   const bodies = [...world.locked.values()].filter((body) => body.river === record.id).sort((a, b) => a.n - b.n);
@@ -215,7 +282,8 @@ function crossing(record) {
     showCard(record);
     return;
   }
-  // The camera moves back and shows the full bridge for 2.5 seconds.
+  // The camera moves back and shows the full bridge for `crossingTime` seconds: the time of
+  // `crossing_seconds` of the config. In that time no body takes food by standing.
   let [x0, x1, z0, z1] = [Infinity, -Infinity, Infinity, -Infinity];
   for (const body of bodies) {
     x0 = Math.min(x0, body.x);
@@ -235,7 +303,7 @@ function moveCrossing(now) {
   // the stick at the lock.
   const moved = Math.hypot(input.x - showing.stick[0], input.y - showing.stick[1]) > 0.35;
   if (time < 300) showing.stick = [input.x, input.y];
-  if (time > 2500 || (time >= 300 && moved)) {
+  if (time > world.crossingTime * 1000 || (time >= 300 && moved)) {
     // The record card shows. Then the light of the next pile appears.
     showCard(showing.record);
     showing = null;
@@ -260,7 +328,10 @@ const input = new Input(
       player.lock(performance.now(), () => performance.now()).then((result) => {
         if (result === "spare") noSpare();
         else if (result === "carry") again($("lock"), "no");
-        else if (result) locked(result);
+        else if (result) {
+          shell.vibrate("lock");
+          locked(result);
+        }
       });
     },
     tap(x, y) {
@@ -430,7 +501,7 @@ function takeNews(now) {
 // ---------------------------------------------------------------------------
 // The marks: the open cells, the cell for a lock, and the body of this player
 
-const rings = new Float32Array(MESH_STRIDE * 4);
+let rings = new Float32Array(MESH_STRIDE * 4);
 const guideMarks = new Float32Array(MESH_STRIDE * 2);
 const cells = new Float32Array(MESH_STRIDE * 2);
 let openMarks = new Float32Array(MESH_STRIDE * 64);
@@ -495,6 +566,18 @@ function markCells(time, now) {
     if (!spare) put(openMarks, openCount++, x, 0.03, z, 0, 1, [0.78, 0.8, 0.8], 0.3);
     else if (gain >= world.openBest) put(openMarks, openCount++, x, 0.03, z, 0, 1, [1, 0.86, 0.35], 0.95);
     else put(openMarks, openCount++, x, 0.03, z, 0, 0.92, [1, 0.9, 0.6], 0.32);
+  }
+
+  // A cell that another player claims has a thin ring in the color of that player.
+  if (rings.length < (world.claims.size + 4) * MESH_STRIDE) rings = new Float32Array((world.claims.size + 4) * MESH_STRIDE * 2);
+  for (const [cell, id] of marks ? world.claims : []) {
+    if (id === world.you || !world.open.has(cell)) continue;
+    const x = grid.x(cell);
+    const z = grid.z(cell);
+    if (!renderer.sees(x, z)) continue;
+    const who = world.names.get(id);
+    const color = !who ? [1, 1, 1] : who.helper ? HELPER_COLOR : colorOf(who.name);
+    put(rings, ringCount++, x, 0.045, z, time * 0.4, 0.78, color, 0.9);
   }
 
   if (me.alive && marks) {
@@ -620,6 +703,8 @@ function standing(now) {
     return null;
   }
   if (!stand || stand.pile !== on.id) stand = { pile: on.id, since: now };
+  // While the camera shows the bridge of a crossing, the time to stand does not count.
+  if (showing) stand.since = now;
   return Math.min(1, (now - stand.since) / ((world.standTicks / world.rate) * 1000));
 }
 
@@ -926,7 +1011,7 @@ $("storyAgain").addEventListener("pointerup", () => {
   story.close();
   story.open();
 });
-$("storySave").addEventListener("pointerup", () => story.save(drawPicture));
+$("storySave").addEventListener("pointerup", () => story.save(drawPicture, inApp() ? (blob, name) => shell.share(blob, name) : null));
 
 // ---------------------------------------------------------------------------
 // Statistics, and the number of pixels
@@ -994,6 +1079,7 @@ function frame(time) {
   last = now;
   frames++;
   watchSpeed(dt);
+  watchConnection(time);
   if (now - lastSecond >= 1000) everySecond(now);
   renderer.resize();
 
@@ -1039,7 +1125,7 @@ function frame(time) {
     if (story.phase === "play") text($("storyShown"), `${story.shown} / ${story.locks.length}`);
     drawStrip();
     // The pages that only look start with the story.
-    if (look && !opened) {
+    if (onlyLook && !opened) {
       opened = true;
       story.open();
     }

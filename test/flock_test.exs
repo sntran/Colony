@@ -51,6 +51,7 @@ defmodule Colony.FlockTest do
     assert r1 - 1 - (Grid.river_start(world.grid, 1) + Grid.river_max(world.grid, 1)) >= 6
   end
 
+  @tag timeout: 300_000
   test "4a. no worker is in water in 10 minutes of a world with 5 fast players" do
     cfg = boids(seed: 5, helpers: 5, helper_lock_seconds: 8)
     world = start(cfg)

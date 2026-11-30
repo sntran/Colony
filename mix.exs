@@ -1,14 +1,34 @@
 defmodule Colony.MixProject do
   use Mix.Project
 
+  # The one version of the game is in priv/static/js/version.js: the page and the apps
+  # read it too.
+  @version ~r/VERSION = "([^"]+)"/
+           |> Regex.run(File.read!(Path.expand("priv/static/js/version.js", __DIR__)))
+           |> List.last()
+
   def project do
     [
       app: :colony,
-      version: "0.1.0",
+      version: @version,
       elixir: "~> 1.20",
       elixirc_paths: if(Mix.env() == :test, do: ["lib", "test/support"], else: ["lib"]),
       start_permanent: Mix.env() == :prod,
-      deps: deps()
+      deps: deps(),
+      releases: releases()
+    ]
+  end
+
+  # The release of the server (docs/deploy.md). It has no runtime of Erlang: beam.com, one
+  # file with Erlang/OTP and Elixir, runs it as `erl`. All the settings come from the
+  # environment (config/runtime.exs).
+  defp releases do
+    [
+      colony: [
+        include_erts: false,
+        include_executables_for: [:unix],
+        applications: [runtime_tools: :permanent]
+      ]
     ]
   end
 

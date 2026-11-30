@@ -15,6 +15,10 @@ defmodule Colony.Guide do
   **Share the work.** If the colony has fewer spare bodies than players and helpers, and
   the last act of the player was a lock, rule 3 comes before rule 2. After the player
   brings food, rule 2 comes first again.
+
+  **A fair open cell.** Rule 2 does not show a cell that another player claims, if an open
+  cell with no claim of another player is there. If each open cell has a claim of another
+  player, rule 2 works as before. See `Colony.World` for the claims.
   """
 
   alias Colony.{Grid, World}
@@ -24,14 +28,14 @@ defmodule Colony.Guide do
   or nil (no way to the nest). For an open cell, `stand` is the cell where the body stands to lock, and `path`
   is the way on foot to it, without the cell of the body.
   """
-  def target(%World{} = world, player) do
+  def target(%World{} = world, player, id \\ nil) do
     nest = if is_map_key(world.walk, player.cell), do: {:nest, world.nest}
 
     if player.carry != nil do
       nest
     else
       Enum.find_value(order(world, player), fn
-        :open -> open_target(world, player)
+        :open -> open_target(world, player, id)
         :pile -> pile_target(world, player.cell)
       end) || nest
     end
@@ -49,21 +53,44 @@ defmodule Colony.Guide do
 
   # The nearest open cell by steps on foot. Of the open cells with the same number of
   # steps, the cell nearest to the body in a straight line, then the lowest cell number.
-  defp open_target(world, player) do
+  # First with no cell that another player claims; if no such open cell is there, with
+  # all the open cells.
+  defp open_target(world, player, id) do
     if World.spare(world) > 0 and world.open != %{} do
-      search(world, {player.x, player.z}, [player.cell], %{player.cell => nil})
+      start = {[player.cell], %{player.cell => nil}}
+      taken = taken(world, id)
+
+      free =
+        if MapSet.size(taken) > 0 and map_size(world.open) > MapSet.size(taken),
+          do: search(world, {player.x, player.z}, start, taken)
+
+      free || search(world, {player.x, player.z}, start, MapSet.new())
     end
   end
 
-  defp search(_world, _at, [], _before), do: nil
+  # The open cells that players other than `id` claim. With no id: none.
+  defp taken(_world, nil), do: MapSet.new()
 
-  defp search(world, {x, z} = at, front, before) do
+  defp taken(world, id) do
+    for {cell, {player, _since}} <- world.claims,
+        player != id,
+        World.open?(world, cell),
+        into: MapSet.new(),
+        do: cell
+  end
+
+  defp search(world, at, {front, before}, taken), do: search(world, at, front, before, taken)
+
+  defp search(_world, _at, [], _before, _taken), do: nil
+
+  defp search(world, {x, z} = at, front, before, taken) do
     grid = world.grid
 
     pairs =
       for cell <- front,
           open <- Grid.neighbors(grid, cell),
-          World.open?(world, open) do
+          World.open?(world, open),
+          not MapSet.member?(taken, open) do
         {ox, oz} = Grid.center(grid, open)
         {:math.sqrt((ox - x) ** 2 + (oz - z) ** 2), open, cell}
       end
@@ -81,7 +108,7 @@ defmodule Colony.Guide do
           end)
         end)
 
-      search(world, at, next, before)
+      search(world, at, next, before, taken)
     end
   end
 

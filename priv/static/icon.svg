@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+<!-- The icon of the game: an ant on a bridge of hexagons over a river. The one source of
+     all the icons: lib/colony/icon.ex draws these shapes into each PNG size. Use only
+     rect, polygon, circle and ellipse, with fill and opacity. The shape with id "bg" is
+     the background: a maskable icon makes all the other shapes smaller. -->
+<rect id="bg" x="0" y="0" width="512" height="512" fill="#2c6a70"/>
+<rect x="0" y="96" width="512" height="18" fill="#3a8086" opacity="0.7"/>
+<rect x="0" y="150" width="512" height="10" fill="#3a8086" opacity="0.55"/>
+<rect x="0" y="440" width="512" height="14" fill="#3a8086" opacity="0.6"/>
+<!-- The bridge: five bodies, as hexagons with a dark edge. -->
+<polygon points="64,262 120,294 120,360 64,392 8,360 8,294" fill="#5a3b12"/>
+<polygon points="160,262 216,294 216,360 160,392 104,360 104,294" fill="#5a3b12"/>
+<polygon points="256,262 312,294 312,360 256,392 200,360 200,294" fill="#5a3b12"/>
+<polygon points="352,262 408,294 408,360 352,392 296,360 296,294" fill="#5a3b12"/>
+<polygon points="448,262 504,294 504,360 448,392 392,360 392,294" fill="#5a3b12"/>
+<polygon points="64,272 111,299 111,355 64,382 17,355 17,299" fill="#c98f2a"/>
+<polygon points="160,272 207,299 207,355 160,382 113,355 113,299" fill="#e0a93a"/>
+<polygon points="256,272 303,299 303,355 256,382 209,355 209,299" fill="#c98f2a"/>
+<polygon points="352,272 399,299 399,355 352,382 305,355 305,299" fill="#e0a93a"/>
+<polygon points="448,272 495,299 495,355 448,382 401,355 401,299" fill="#c98f2a"/>
+<!-- The ant, from above, on the middle body. Legs and antennae are thin polygons. -->
+<polygon points="236,232 170,196 150,150 158,146 178,188 240,222" fill="#1e140c"/>
+<polygon points="276,232 342,196 362,150 354,146 334,188 272,222" fill="#1e140c"/>
+<polygon points="234,252 160,252 120,226 126,218 164,242 234,242" fill="#1e140c"/>
+<polygon points="278,252 352,252 392,226 386,218 348,242 278,242" fill="#1e140c"/>
+<polygon points="238,268 176,300 150,350 158,354 184,308 242,278" fill="#1e140c"/>
+<polygon points="274,268 336,300 362,350 354,354 328,308 270,278" fill="#1e140c"/>
+<polygon points="246,164 222,118 196,100 200,92 230,112 254,160" fill="#1e140c"/>
+<polygon points="266,164 290,118 316,100 312,92 282,112 258,160" fill="#1e140c"/>
+<ellipse cx="256" cy="322" rx="44" ry="62" fill="#24170e"/>
+<ellipse cx="256" cy="246" rx="24" ry="34" fill="#24170e"/>
+<circle cx="256" cy="186" r="30" fill="#24170e"/>
+<ellipse cx="244" cy="304" rx="14" ry="24" fill="#5c3c24" opacity="0.8"/>
+<ellipse cx="250" cy="236" rx="7" ry="12" fill="#5c3c24" opacity="0.8"/>
+<circle cx="243" cy="178" r="6" fill="#f3e6c8"/>
+<circle cx="269" cy="178" r="6" fill="#f3e6c8"/>
+</svg>

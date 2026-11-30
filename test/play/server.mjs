@@ -25,6 +25,9 @@ export async function startServer(options = {}) {
     ...(options.carriers !== undefined ? { COLONY_CARRIERS: String(options.carriers) } : {}),
     ...(options.spare !== undefined ? { COLONY_SPARE: String(options.spare) } : {}),
     ...(process.env.WORKER_MOVE ? { COLONY_WORKER_MOVE: process.env.WORKER_MOVE } : {}),
+    // All the clients of a test come from this machine.
+    COLONY_MAX_PLAYERS: "100",
+    COLONY_JOINS_PER_MINUTE: "1000",
     ...(options.env || {}),
     COLONY_HELPERS: String(options.helpers ?? 0),
     COLONY_SEED: String(options.seed ?? process.env.COLONY_SEED ?? 2027),

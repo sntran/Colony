@@ -3,47 +3,80 @@
 // The server sends binary messages. lib/colony/protocol.ex tells the format.
 
 import { Socket } from "/vendor/phoenix.mjs";
+import { PROTOCOL } from "./version.js";
+import { SERVER } from "./config.js";
 
 export class Net {
-  // handlers: snapshot(buffer), tick(buffer), you(message), records(list), record(record), status(text)
+  // handlers: snapshot(buffer), tick(buffer), you(message), records(list), record(record),
+  // connection(open), refused(reason). `reason` is "update", "full" or "limit".
   // `look` is true for a client that only looks: it gets no body. `secret` is the secret
   // number of this page, or null. The join has no name: the server gives the name.
   constructor(look, handlers, secret = null) {
     this.handlers = handlers;
+    this.secret = secret;
     this.bytes = 0;
     this.delay = 0;
     this.ready = false;
+    this.channel = null;
 
-    this.socket = new Socket("/socket", {});
-    this.socket.onOpen(() => handlers.status(""));
-    this.socket.onError(() => handlers.status("wait"));
+    const base = SERVER ? `${SERVER.replace(/^http/, "ws").replace(/\/$/, "")}/socket` : "/socket";
+    // After a lost connection, the socket and the channel try again each second.
+    this.socket = new Socket(base, { reconnectAfterMs: () => 1000, rejoinAfterMs: () => 1000 });
+    this.socket.onOpen(() => handlers.connection(true));
+    this.socket.onError(() => handlers.connection(false));
     this.socket.onClose(() => {
       this.ready = false;
-      handlers.status("wait");
+      handlers.connection(false);
     });
     this.socket.connect();
+    this.join(look);
+  }
 
-    this.channel = this.socket.channel("world", look ? { look: true } : secret ? { secret } : {});
+  // Joins the world: to look (the title screen, the story), or to play.
+  join(look) {
+    if (this.channel) this.channel.leave();
+    this.look = look;
+    this.ready = false;
+    const params = { version: PROTOCOL, ...(look ? { look: true } : this.secret ? { secret: this.secret } : {}) };
+    const channel = this.socket.channel("world", params);
+    this.channel = channel;
+    const handlers = this.handlers;
     // Each message has about 13 bytes more than its data: the headers of the channel and of
     // the WebSocket frame. The count of bytes includes them.
-    this.channel.on("s", (buffer) => {
+    channel.on("s", (buffer) => {
       this.bytes += buffer.byteLength + 13;
       this.ready = true;
       handlers.snapshot(buffer);
     });
-    this.channel.on("t", (buffer) => {
+    channel.on("t", (buffer) => {
       this.bytes += buffer.byteLength + 13;
       handlers.tick(buffer);
     });
-    this.channel.on("you", (message) => handlers.you(message));
-    this.channel.on("records", (message) => handlers.records(message.records));
-    this.channel.on("record", (record) => handlers.record(record));
-    this.channel.onError(() => {
+    channel.on("you", (message) => handlers.you(message));
+    channel.on("records", (message) => handlers.records(message.records));
+    channel.on("record", (record) => handlers.record(record));
+    channel.onError(() => {
       this.ready = false;
     });
-    this.channel
-      .join()
-      .receive("error", () => handlers.status("wait"));
+    channel.join().receive("error", (reply) => {
+      // A refusal of the server: the channel does not try again.
+      const reason = reply && reply.reason;
+      if (reason === "update" || reason === "full" || reason === "limit") {
+        channel.leave();
+        if (this.channel === channel) this.channel = null;
+        handlers.refused(reason);
+      }
+    });
+  }
+
+  // Leaves the world as a viewer, and joins it to play.
+  play() {
+    this.join(false);
+  }
+
+  // Asks the server to forget the person of the secret number. The reply is {} or null.
+  forget() {
+    return this.ask("forget", { secret: this.secret });
   }
 
   // Sends the position of the body. `move` is an ArrayBuffer of 7 bytes.

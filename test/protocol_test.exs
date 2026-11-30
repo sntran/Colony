@@ -24,6 +24,7 @@ defmodule Colony.ProtocolTest do
     assert mirror.scent == world.scent
     assert mirror.structure == world.supports
     assert mirror.open == world.open
+    assert mirror.claims == Map.new(world.claims, fn {cell, {id, _since}} -> {cell, id} end)
     assert mirror.nest == world.nest
     assert mirror.old_nests == world.old_nests
 

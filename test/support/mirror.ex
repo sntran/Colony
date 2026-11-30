@@ -20,6 +20,7 @@ defmodule Colony.Mirror do
             rows: 0,
             touch: 0,
             stand_ticks: 0,
+            crossing_ticks: 0,
             start: 0,
             workers: %{},
             structure: %{},
@@ -34,7 +35,9 @@ defmodule Colony.Mirror do
             names: %{},
             people: %{},
             # When the workers flock: the first row of the window of the grid of the boids.
-            window: nil
+            window: nil,
+            # The claims of the open cells: cell => player id.
+            claims: %{}
 
   @doc "Starts from a snapshot."
   def new(grid, <<tick::32-little, rest::binary>>) do
@@ -63,8 +66,9 @@ defmodule Colony.Mirror do
     sections(mirror, rest)
   end
 
-  # The open cells are a full list: the old values go away.
+  # The open cells and the claims are full lists: the old values go away.
   defp start(mirror, 9), do: %{mirror | open: %{}}
+  defp start(mirror, 18), do: %{mirror | claims: %{}}
   defp start(mirror, _tag), do: mirror
 
   defp records(mirror, _tag, 0, rest), do: {mirror, rest}
@@ -84,13 +88,14 @@ defmodule Colony.Mirror do
     rule = %{bank: bank, costs: :binary.bin_to_list(costs)}
 
     {rivers, rest} = rivers(count, width, rest)
-    <<touch::8, stand::8, rest::binary>> = rest
+    <<touch::8, stand::8, crossing::8, rest::binary>> = rest
 
     mirror = %{
       mirror
       | rows: rows,
         touch: touch / 100,
         stand_ticks: stand,
+        crossing_ticks: crossing,
         you: you,
         person: person,
         decay_ticks: decay,
@@ -208,6 +213,9 @@ defmodule Colony.Mirror do
   end
 
   defp record(mirror, 16, <<row::32-little, rest::binary>>), do: {%{mirror | window: row}, rest}
+
+  defp record(mirror, 18, <<cell::32-little, id::16-little, rest::binary>>),
+    do: {%{mirror | claims: Map.put(mirror.claims, cell, id)}, rest}
 
   # A worker that flocks: its position, and the cell of that position.
   defp record(mirror, 17, <<id::16-little, x::16-little, z::16-little, rest::binary>>) do

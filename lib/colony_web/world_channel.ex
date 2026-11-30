@@ -12,20 +12,45 @@ defmodule ColonyWeb.WorldChannel do
   The join has no name: the server gives each person a name from its lists. A name in the
   join is not used.
 
+  The join has the version of the protocol. The server refuses a join with the reason
+  "update" (another version), "full" (the world has `max_players` persons) or "limit"
+  (the address made `joins_per_minute` joins in the last minute).
+
   A message with wrong data gets the reply "error" or no reply. It does not stop the channel.
   """
 
   use Phoenix.Channel
 
-  alias Colony.Server
+  require Logger
+
+  alias Colony.{Joins, Server, Version}
 
   @impl true
-  def join("world", params, socket) do
-    # The snapshot goes out after the join. At that time the channel gets the ticks, thus
-    # the client loses no tick between the snapshot and the first tick.
-    send(self(), {:after_join, params})
-    {:ok, assign(socket, :id, nil)}
+  def join("world", params, socket) when is_map(params) do
+    game = Application.fetch_env!(:colony, :game)
+    look? = params["look"] == true
+    address = socket.assigns[:address] || "unknown"
+
+    cond do
+      params["version"] != Version.protocol() ->
+        {:error, %{reason: "update"}}
+
+      not look? and Server.persons() >= Keyword.fetch!(game, :max_players) ->
+        {:error, %{reason: "full"}}
+
+      not Joins.allow?(address, Keyword.fetch!(game, :joins_per_minute)) ->
+        {:error, %{reason: "limit"}}
+
+      true ->
+        # The snapshot goes out after the join. At that time the channel gets the ticks,
+        # thus the client loses no tick between the snapshot and the first tick.
+        Logger.info("join: address #{address}, #{if look?, do: "look", else: "play"}")
+        send(self(), {:after_join, params})
+        {:ok, assign(socket, :id, nil)}
+    end
   end
+
+  def join("world", _params, _socket), do: {:error, %{reason: "update"}}
 
   @impl true
   def handle_info({:after_join, params}, socket) do
@@ -105,6 +130,17 @@ defmodule ColonyWeb.WorldChannel do
   end
 
   def handle_in("name", _params, socket), do: {:reply, :error, socket}
+
+  # "Forget me": the person of the secret number gets a new random name, and the server
+  # forgets the secret number. A page that only looks can send it too.
+  def handle_in("forget", %{"secret" => secret}, socket) do
+    case clean_secret(secret) && Server.forget(secret) do
+      :ok -> {:reply, {:ok, %{}}, socket}
+      _ -> {:reply, :error, socket}
+    end
+  end
+
+  def handle_in("forget", _params, socket), do: {:reply, :error, socket}
 
   # The numbers of the person of this player, for the panel of the name.
   def handle_in("me", _params, %{assigns: %{id: id}} = socket) when id != nil do

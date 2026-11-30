@@ -63,8 +63,17 @@ defmodule Colony.World do
             piles: %{},
             # The river that the colony builds a bridge across now.
             stage: 1,
+            # The tick of the last crossing, or nil. For `crossing_ticks` after it, a body
+            # does not take food by standing.
+            crossed_at: nil,
             # The open cells of the river `stage`: cell => gain.
             open: %{},
+            # The claims of the open cells: cell => {player id, the tick of the start}. A
+            # claim changes only the guides of the other players: see refresh_claims/1.
+            claims: %{},
+            # {player id, cell}: the claim of the player on that cell ended after
+            # `claim_seconds`. The player cannot claim the cell again while its guide shows it.
+            spent: MapSet.new(),
             # The time of the first lock of each bridge: river => time.
             first_lock: %{},
             # The cell of the nest. The nest moves at each crossing.
@@ -133,7 +142,9 @@ defmodule Colony.World do
     # With a flock: the workers that moved, {id, x, z}, and the first row of a new window
     # of the grid of the boids, or false.
     positions: [],
-    window: false
+    window: false,
+    # True when the claims of the open cells changed.
+    claims: false
   }
 
   # A player can keep this many cells of movement for later. It absorbs late messages.
@@ -165,7 +176,9 @@ defmodule Colony.World do
       leash: Keyword.fetch!(cfg, :leash),
       food_touch: Keyword.fetch!(cfg, :food_touch),
       stand_ticks: round(Keyword.fetch!(cfg, :stand_seconds) * rate),
+      crossing_ticks: round(Keyword.fetch!(cfg, :crossing_seconds) * rate),
       rename_ticks: round(Keyword.fetch!(cfg, :rename_seconds) * rate),
+      claim_ticks: round(Keyword.fetch!(cfg, :claim_seconds) * rate),
       nest_touch: Keyword.fetch!(cfg, :nest_touch),
       nest_rows: Keyword.fetch!(cfg, :nest_rows),
       player_food: Keyword.fetch!(cfg, :player_food),
@@ -487,6 +500,35 @@ defmodule Colony.World do
   defp free_player_id(world, id) do
     if is_map_key(world.players, id), do: free_player_id(world, rem(id, 0xFFFE) + 1), else: id
   end
+
+  @doc """
+  "Forget me" (plan 0007, 4.8): the person of the secret number gets a new random name on
+  all its bodies, in the records and in the story, and the world forgets the secret
+  number. Returns `{:ok, world}`, or `:error` for a secret number that the world does not
+  know.
+  """
+  def forget(%__MODULE__{} = world, secret) when is_binary(secret) do
+    hash = :crypto.hash(:sha256, secret)
+
+    case Map.get(world.secrets, hash) do
+      nil ->
+        :error
+
+      person ->
+        {name, world} = free_name(world)
+        world = rename_person(world, person, name)
+
+        {:ok,
+         %{
+           world
+           | people: Map.update!(world.people, person, &%{&1 | secret: nil}),
+             secrets: Map.delete(world.secrets, hash),
+             named: Map.delete(world.named, person)
+         }}
+    end
+  end
+
+  def forget(_world, _secret), do: :error
 
   defp rename_person(world, person, name) do
     world = %{world | people: Map.update!(world.people, person, &%{&1 | name: name})}
@@ -1174,7 +1216,7 @@ defmodule Colony.World do
   # The bridge of river `k` touches land `k`.
   defp crossing(world, k) do
     pile = %{Map.fetch!(world.piles, k) | crossed: world.now}
-    world = %{world | piles: Map.put(world.piles, k, pile), stage: k + 1}
+    world = %{world | piles: Map.put(world.piles, k, pile), stage: k + 1, crossed_at: world.tick}
     world = event(world, :piles, k)
     world = make_record(world, k, pile)
     world = %{world | period: %{}}
@@ -1344,8 +1386,64 @@ defmodule Colony.World do
     |> step_players()
     |> Helpers.step()
     |> move_workers()
+    |> refresh_claims()
     |> take_events()
   end
+
+  # ---------------------------------------------------------------------------
+  # A fair open cell (plan 0007, 4.1)
+  #
+  # At the end of each tick, the server gives each open cell to one player at most: of the
+  # players whose guide shows the cell, the nearest by steps on foot. The guides use the
+  # claims of the last tick, as the page does: the page gets the claims in the message of
+  # the tick. Of two players at the same number of steps, the player that has the claim
+  # keeps it; then the player nearer in a straight line; then the lower player number.
+  # A claim ends when the guide of the player shows something else (also after a lock), or
+  # after `claim_seconds`.
+
+  defp refresh_claims(world) do
+    tick = world.tick
+
+    wants =
+      for {id, player} <- world.players,
+          player.carry == nil,
+          {:open, cell, _stand, path} <- [Guide.target(world, player, id)] do
+        {cx, cz} = Grid.center(world.grid, cell)
+        {id, cell, length(path), :math.sqrt((player.x - cx) ** 2 + (player.z - cz) ** 2)}
+      end
+
+    shown = Map.new(wants, fn {id, cell, _steps, _distance} -> {id, cell} end)
+    spent = MapSet.filter(world.spent, fn {id, cell} -> Map.get(shown, id) == cell end)
+
+    {old, spent} =
+      Enum.reduce(world.claims, {%{}, spent}, fn {cell, {id, since}}, {old, spent} ->
+        if tick - since >= world.p.claim_ticks,
+          do: {old, MapSet.put(spent, {id, cell})},
+          else: {Map.put(old, cell, {id, since}), spent}
+      end)
+
+    claims =
+      wants
+      |> Enum.reject(fn {id, cell, _steps, _distance} -> MapSet.member?(spent, {id, cell}) end)
+      |> Enum.group_by(fn {_id, cell, _steps, _distance} -> cell end)
+      |> Map.new(fn {cell, list} ->
+        holder = with {id, _since} <- Map.get(old, cell), do: id
+
+        {id, _cell, _steps, _distance} =
+          Enum.min_by(list, fn {id, _cell, steps, distance} ->
+            {steps, if(id == holder, do: 0, else: 1), distance, id}
+          end)
+
+        since = if id == holder, do: elem(Map.fetch!(old, cell), 1), else: tick
+        {cell, {id, since}}
+      end)
+
+    changed? = owners(claims) != owners(world.claims)
+    world = %{world | claims: claims, spent: spent}
+    if changed?, do: flag(world, :claims), else: world
+  end
+
+  defp owners(claims), do: Map.new(claims, fn {cell, {id, _since}} -> {cell, id} end)
 
   defp move_workers(%{flock: nil} = world), do: Workers.step(world)
   defp move_workers(world), do: Flock.step(world)
@@ -1415,7 +1513,7 @@ defmodule Colony.World do
       pile == nil ->
         if player.stand, do: put_player(world, id, %{player | stand: nil}), else: world
 
-      guide_shows_pile?(world, player, pile.id) ->
+      guide_shows_pile?(world, id, player, pile.id) ->
         take_pile_food(world, id, player, pile, :guide)
 
       player.helper != nil ->
@@ -1427,6 +1525,9 @@ defmodule Colony.World do
             {pile_id, since} when pile_id == pile.id -> since
             _ -> world.tick
           end
+
+        # While the camera of the page shows the bridge of a crossing, the count waits.
+        since = max(since, (world.crossed_at || -world.p.crossing_ticks) + world.p.crossing_ticks)
 
         if world.tick - since >= world.p.stand_ticks,
           do: take_pile_food(world, id, player, pile, :stand),
@@ -1452,8 +1553,8 @@ defmodule Colony.World do
     |> event(:food_takes, {id, reason, spare(world)})
   end
 
-  defp guide_shows_pile?(world, player, pile_id) do
-    match?({:pile, ^pile_id, _cell}, Guide.target(world, player))
+  defp guide_shows_pile?(world, id, player, pile_id) do
+    match?({:pile, ^pile_id, _cell}, Guide.target(world, player, id))
   end
 
   defp near?(world, player, cell, distance) do

@@ -105,9 +105,18 @@ defmodule Colony.GuideTest do
       IO.puts("\n  no Node.js: the test of the guide of the page does not run")
     else
       {world, ann} = World.join(world(spare: 7, carriers_per_crossing: 0, seed: 5))
-      {world, _bob} = World.join(world)
+      {world, bob} = World.join(world)
       world = Sim.cross!(world, ann, 1)
       world = Sim.lock!(world, ann, hd(Sim.open(world)))
+      # Bob claims every second open cell: the guide of Ann does not show these cells.
+      claims =
+        world
+        |> Sim.open()
+        |> Enum.take_every(2)
+        |> Map.new(&{&1, {bob, world.tick}})
+
+      world = %{world | claims: claims}
+      assert map_size(claims) >= 1 and map_size(world.open) > map_size(claims)
       file = Path.join(dir, "snapshot.bin")
       File.write!(file, Protocol.snapshot(world, ann))
 
@@ -139,7 +148,7 @@ defmodule Colony.GuideTest do
               last: c.last
           }
 
-          case Guide.target(world, player) do
+          case Guide.target(world, player, ann) do
             nil -> nil
             {:nest, cell} -> %{"kind" => "nest", "cell" => cell}
             {:open, cell, _, _} -> %{"kind" => "open", "cell" => cell}

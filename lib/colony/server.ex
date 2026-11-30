@@ -59,6 +59,19 @@ defmodule Colony.Server do
   @doc "Saves the world now."
   def save, do: GenServer.call(__MODULE__, :save)
 
+  @doc "The number of the persons in the world: the players that are not helpers."
+  def persons, do: GenServer.call(__MODULE__, :persons)
+
+  @doc "The numbers of `GET /health`: the tick, the persons and the time of the last copy."
+  def health, do: GenServer.call(__MODULE__, :health, 2000)
+
+  @doc """
+  "Forget me": the person of the secret number gets a new random name, and the world
+  forgets the secret number. Then the server saves the world at once. Returns `:ok` or
+  `:error`.
+  """
+  def forget(secret), do: GenServer.call(__MODULE__, {:forget, secret})
+
   # ---------------------------------------------------------------------------
 
   @impl true
@@ -96,7 +109,12 @@ defmodule Colony.Server do
       # player id => pid
       pids: %{},
       times: [],
-      time_count: 0
+      time_count: 0,
+      cfg: cfg,
+      # The copies of the world: the folder (or nil), the time of the last copy, and the
+      # time of the next copy.
+      copy_dir: Keyword.get(cfg, :copy_dir),
+      last_copy: Colony.Copies.latest(Keyword.get(cfg, :copy_dir))
     }
 
     {:ok, schedule(state)}
@@ -193,6 +211,24 @@ defmodule Colony.Server do
     end
   end
 
+  def handle_call(:persons, _from, state), do: {:reply, World.persons(state.world), state}
+
+  def handle_call(:health, _from, state) do
+    last = state.last_copy && DateTime.to_iso8601(state.last_copy)
+    {:reply, %{tick: state.world.tick, persons: World.persons(state.world), last_copy: last}, state}
+  end
+
+  def handle_call({:forget, secret}, _from, state) do
+    case World.forget(state.world, secret) do
+      {:ok, world} ->
+        Store.save(state.path, World.to_save(world))
+        {:reply, :ok, %{state | world: world}}
+
+      :error ->
+        {:reply, :error, state}
+    end
+  end
+
   def handle_call(:save, _from, state) do
     {:reply, Store.save(state.path, World.to_save(state.world)), state}
   end
@@ -204,6 +240,8 @@ defmodule Colony.Server do
 
   @impl true
   def handle_info(:tick, state) do
+    state = copy(state)
+
     # With no person in the world, the world does not change: no tick.
     if World.persons(state.world) == 0 do
       {:noreply, schedule(state)}
@@ -269,6 +307,32 @@ defmodule Colony.Server do
     Store.save(state.path, World.to_save(state.world))
     Logger.info("World saved to #{state.path}.")
     World.stop(state.world)
+  end
+
+  # Each `copy_seconds`, the world file and the records go to the folder of the copies.
+  # The server writes the world file first. A copy that fails does not stop the world.
+  defp copy(%{copy_dir: nil} = state), do: state
+
+  defp copy(state) do
+    now = Colony.Clock.now()
+    every = Keyword.fetch!(state.cfg, :copy_seconds)
+
+    if state.last_copy == nil or DateTime.diff(now, state.last_copy) >= every do
+      try do
+        Store.save(state.path, World.to_save(state.world))
+        json = JSON.encode!(Protocol.export(state.world))
+        :ok = Colony.Copies.make(state.copy_dir, state.path, json, now, state.cfg)
+        Logger.info("World copied to #{state.copy_dir} at #{DateTime.to_iso8601(now)}.")
+        %{state | last_copy: now}
+      rescue
+        error ->
+          Logger.error("Cannot copy the world: #{inspect(error)}")
+          # The next try is in one minute.
+          %{state | last_copy: DateTime.add(now, 60 - every, :second)}
+      end
+    else
+      state
+    end
   end
 
   # Each 10 seconds, a line with the numbers of the flock: the play tests read it.

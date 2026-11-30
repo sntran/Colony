@@ -14,6 +14,10 @@
 // last act was a lock, rule 3 comes before rule 2. After I bring food, rule 2 comes first
 // again.
 //
+// A fair open cell: rule 2 does not show a cell that another player claims, if an open
+// cell with no claim of another player is there. The server gives the claims in each
+// tick: see lib/colony/world.ex.
+//
 // This file uses no page and no picture. A test player with no browser uses it also.
 
 // The steps of the way that the arrow looks along.
@@ -76,15 +80,29 @@ export class Guide {
   }
 
   // The way to the nearest open cell, by steps on foot. Of the open cells with the same
-  // number of steps, the cell nearest in a straight line. Returns a route as `route`.
+  // number of steps, the cell nearest in a straight line. First with no cell that another
+  // player claims; if no such open cell is there, with all the open cells. Returns a
+  // route as `route`.
   openRoute(x, z) {
     const world = this.world;
     const grid = world.grid;
     const here = grid.cellAt(x, z);
     if (here < 0 || world.open.size === 0) return null;
-    const key = `${world.structure}:${world.pilesKey}:${here}`;
+    const key = `${world.structure}:${world.pilesKey}:${world.claimsKey}:${world.you}:${here}`;
     if (this.openCache && this.openCache.key === key) return this.openCache.route;
+    const taken = new Set();
+    for (const [cell, id] of world.claims) if (id !== world.you && world.open.has(cell)) taken.add(cell);
+    let route = null;
+    if (taken.size > 0 && world.open.size > taken.size) route = this.searchOpen(x, z, here, taken);
+    if (!route) route = this.searchOpen(x, z, here, null);
+    this.openCache = { key, route };
+    return route;
+  }
 
+  // The search of `openRoute`, with no cell of the set `taken`.
+  searchOpen(x, z, here, taken) {
+    const world = this.world;
+    const grid = world.grid;
     const before = new Map([[here, -1]]);
     let front = [here];
     let found = null;
@@ -92,7 +110,7 @@ export class Guide {
       let least = Infinity;
       for (const cell of front) {
         for (const open of grid.neighbors(cell)) {
-          if (!world.open.has(open)) continue;
+          if (!world.open.has(open) || (taken && taken.has(open))) continue;
           // Of the open cells with the same number of steps: the cell nearest in a
           // straight line, then the lowest cell number. The server does the same.
           const distance = Math.hypot(grid.x(open) - x, grid.z(open) - z);
@@ -114,14 +132,10 @@ export class Guide {
       front = next;
     }
 
-    let route = null;
-    if (found) {
-      const path = [];
-      for (let cell = found.stand; cell !== here; cell = before.get(cell)) path.unshift(cell);
-      route = this.along(x, z, path, found.open);
-    }
-    this.openCache = { key, route };
-    return route;
+    if (!found) return null;
+    const path = [];
+    for (let cell = found.stand; cell !== here; cell = before.get(cell)) path.unshift(cell);
+    return this.along(x, z, path, found.open);
   }
 
   // A route along the cells of a path to a target cell: { cell, x, z, aimX, aimZ, nextX,

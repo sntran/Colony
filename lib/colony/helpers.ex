@@ -47,7 +47,7 @@ defmodule Colony.Helpers do
   # Asks the guide for the target, then goes one tick to it.
   defp plan(world, id, %{helper: helper} = player) do
     helper =
-      case Guide.target(world, player) do
+      case Guide.target(world, player, id) do
         {:open, cell, _stand, path} -> %{helper | goal: :open, target: cell, path: path}
         {:pile, pile, _cell} -> %{helper | goal: :pile, target: pile, path: []}
         {:nest, cell} when player.carry != nil -> %{helper | goal: :nest, target: cell, path: []}

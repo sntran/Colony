@@ -32,7 +32,8 @@ defmodule ColonyWeb.ChannelTest do
     {:ok, _reply, socket} =
       subscribe_and_join(socket(ColonyWeb.UserSocket), "world", %{
         "name" => "I TYPED THIS 123",
-        "secret" => "channeltestsecretnumber"
+        "secret" => "channeltestsecretnumber",
+        "version" => Colony.Version.protocol()
       })
 
     assert_push("s", {:binary, snapshot})
@@ -193,7 +194,10 @@ defmodule ColonyWeb.ChannelTest do
 
   test "a client that only looks gets the world and no body" do
     {:ok, _reply, socket} =
-      subscribe_and_join(socket(ColonyWeb.UserSocket), "world", %{"look" => true})
+      subscribe_and_join(socket(ColonyWeb.UserSocket), "world", %{
+        "look" => true,
+        "version" => Colony.Version.protocol()
+      })
 
     assert_push(
       "s",

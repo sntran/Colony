@@ -14,8 +14,9 @@ defmodule Colony.Protocol do
                      bank support u8, the number of costs u8, then each cost u8,
                      the number of rivers u16, then for each river: its first row u16 and
                      its width in each column, u8, then the distance at which a body
-                     touches a pile * 100 u8, and the ticks that a body stands on a pile
-                     to take food u8
+                     touches a pile * 100 u8, the ticks that a body stands on a pile
+                     to take food u8, and the ticks that the camera shows the bridge of
+                     a crossing u8
       2  names       player id u16, flags u8 (1 = helper), length u8, name
       3  worker set  worker id u16, cell u32, flags u8 (1 = carries food, 2 = new position,
                      4 = carries an egg, 8 = carrier)
@@ -44,6 +45,8 @@ defmodule Colony.Protocol do
       17 positions   the workers that moved: worker id u16, x u16, z u16. x is
                      `(value + 1) * 500`. z is from the first row of the window:
                      `(value - first row * sqrt(3) / 2 + 1) * 500`.
+      18 claims      cell u32, player id u16: all the claims of the open cells. In the
+                     snapshot, and in a tick when the claims changed.
 
   A cell and a position along the world (z) are u32: a world with 1,000 rows or more has
   correct values. A position is `(value + 1) * 500`. A heading is a part of a full turn times 256.
@@ -77,6 +80,7 @@ defmodule Colony.Protocol do
   @grid 15
   @window 16
   @positions 17
+  @claims 18
 
   @doc "All the state, for a client that joins. `you` is the id of the player, or 0xFFFF."
   def snapshot(%World{} = world, you) do
@@ -98,7 +102,7 @@ defmodule Colony.Protocol do
       for(cost <- costs, do: <<cost::8>>),
       <<tuple_size(grid.rivers)::16-little>>,
       rivers(grid, 1),
-      <<round(p.food_touch * 100)::8, p.stand_ticks::8>>
+      <<round(p.food_touch * 100)::8, p.stand_ticks::8, p.crossing_ticks::8>>
     ]
 
     workers =
@@ -122,6 +126,7 @@ defmodule Colony.Protocol do
       piles(world, Map.keys(world.piles)),
       nest(world),
       flock(world, true, :all),
+      claims(world),
       players(world)
     ])
   end
@@ -163,8 +168,22 @@ defmodule Colony.Protocol do
       if(events.nest, do: nest(world), else: []),
       if(events.grid, do: grid(world, events.grid), else: []),
       flock(world, events.window != false, events.positions),
+      if(events.claims, do: claims(world), else: []),
       players(world)
     ])
+  end
+
+  @doc """
+  The records of the bridges and the story of a world, as a map for JSON: the result of
+  `mix colony.records` and of a copy of the world.
+  """
+  def export(%World{} = world) do
+    story = World.story(world)
+
+    %{
+      records: Enum.map(world.records, &record/1),
+      story: %{story | time: List.last([story.start | Enum.map(story.locks, & &1.time)])}
+    }
   end
 
   @doc "A record of a bridge as a map for JSON."
@@ -275,6 +294,12 @@ defmodule Colony.Protocol do
       if(window?, do: <<@window::8, 1::16-little, r0::32-little>>, else: []),
       section(@positions, records)
     ]
+  end
+
+  # A count of 0 is necessary here: it tells the client that no cell has a claim.
+  defp claims(world) do
+    records = for {cell, {id, _since}} <- world.claims, do: <<cell::32-little, id::16-little>>
+    [<<@claims::8, length(records)::16-little>>, records]
   end
 
   defp nest(world) do
