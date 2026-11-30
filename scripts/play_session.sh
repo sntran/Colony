@@ -7,12 +7,12 @@
 # The method is the method of scripts/remote_ssh_runner.sh in sntran/BEAM.com.
 #
 # Environment: MINUTES (60, 120 at most), HELPERS (0), WORKER_MOVE (cells or
-# boids: how the workers move), PROBE_TRIES (60), and for a test: CLOUDFLARED
+# boids: how the workers move), PROBE_TRIES (60), TUNNEL_TRIES (3), and for a test: CLOUDFLARED
 # (a cloudflared that is there already) and BEAM_DIR (a directory that has
 # `mix` already). config/game.exs has the carriers and the spare bodies at the
 # start.
 set -u
-: "${MINUTES:=60}" "${HELPERS:=0}" "${PROBE_TRIES:=60}" "${WORKER_MOVE:=cells}"
+: "${MINUTES:=60}" "${HELPERS:=0}" "${PROBE_TRIES:=60}" "${WORKER_MOVE:=cells}" "${TUNNEL_TRIES:=3}"
 case "$WORKER_MOVE" in
     cells|boids) ;;
     *) echo "play session: WORKER_MOVE is \"$WORKER_MOVE\", not cells or boids" >&2; exit 1 ;;
@@ -127,13 +127,26 @@ fi
 tail -n 3 "$log"
 
 [ -n "${CLOUDFLARED:-}" ] || cloudflared || exit 1
-"$CLOUDFLARED" tunnel --no-autoupdate --url "http://127.0.0.1:$PORT" > "$tunnel_log" 2>&1 &
-tunnel_pid=$!
-if ! host=$(wait_for '[a-z0-9-]+\.trycloudflare\.com' 120 "$tunnel_log" "$tunnel_pid"); then
-    cat "$tunnel_log"
-    echo "play session: the tunnel did not start" >&2
-    exit 1
-fi
+# The service of quick tunnels can refuse a request for a time (status 429): try again
+# TUNNEL_TRIES times, 30 seconds apart.
+tries=0
+while :; do
+    tries=$((tries + 1))
+    "$CLOUDFLARED" tunnel --no-autoupdate --url "http://127.0.0.1:$PORT" > "$tunnel_log" 2>&1 &
+    tunnel_pid=$!
+    if host=$(wait_for '[a-z0-9-]+\.trycloudflare\.com' 60 "$tunnel_log" "$tunnel_pid"); then
+        break
+    fi
+    kill "$tunnel_pid" 2>/dev/null
+    if [ "$tries" -ge "$TUNNEL_TRIES" ]; then
+        cat "$tunnel_log"
+        echo "play session: the tunnel did not start" >&2
+        exit 1
+    fi
+    tail -n 1 "$tunnel_log"
+    echo "play session: the tunnel did not start (try $tries of $TUNNEL_TRIES), again in 30 seconds"
+    sleep 30
+done
 # The name of the tunnel needs some seconds in DNS.
 n=0
 until [ "$(curl -s -o /dev/null -w '%{http_code}' "https://$host/")" = 200 ]; do
