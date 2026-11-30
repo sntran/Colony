@@ -1,0 +1,6 @@
+# Made by `npm ci` and by prepare.mjs and `npx cap add`: not in the repository.
+node_modules/
+www/
+android/
+ios/
+capacitor.config.json

@@ -14,6 +14,7 @@ import { PLAYER_CAMERA } from "./view.js";
 import { mySecret, colorOf, cssColor, HELPER_COLOR } from "./names.js";
 import { SIGNS, putSigns, sign } from "./signs.js";
 import { Shell, lastName, keepName, forgetLocal, inApp } from "./shell.js";
+import { PLAY_AFTER } from "./config.js";
 
 const params = new URLSearchParams(location.search);
 // "?story=1" shows the story with no body in the world. "?demo=1" shows the story one
@@ -154,6 +155,8 @@ const shell = new Shell({
 });
 if (onlyLook) look = true;
 else shell.showTitle(lastName());
+// Only in a build for the screenshots of a workflow: "Play" by itself.
+if (PLAY_AFTER > 0 && !onlyLook) setTimeout(startPlay, PLAY_AFTER * 1000);
 
 // The service worker keeps the files of the page for a load with no network. The app has
 // the files in it: it needs no worker.

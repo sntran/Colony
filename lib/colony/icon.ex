@@ -13,6 +13,13 @@ defmodule Colony.Icon do
     middle. A phone can then cut a circle or a rounded square from the icon.
   - `:wide`: the background fills a wide picture, and the other shapes are in its middle
     at the height of the picture (the picture of 1,024 x 500 of Google Play).
+  - `:adaptive`: as `:maskable`, at 60 %: the front layer of an adaptive icon of Android,
+    whose middle 66 % shows.
+  - `:splash`: the background fills the picture, and the other shapes are in its middle at
+    40 % of its shorter side (the first screen of an app).
+
+  A shape with the full width of the source (the background, a line of water) always gets
+  the full width of the picture.
   """
 
   import Bitwise
@@ -55,6 +62,46 @@ defmodule Colony.Icon do
 
   @doc "The text of the SVG source."
   def source, do: File.read!(Application.app_dir(:colony, "priv/static/icon.svg"))
+
+  @doc """
+  Replaces each icon and each first screen of a native project of Capacitor (a folder) with
+  a picture of the source at the same size: `ic_launcher*.png` and `splash*.png` of
+  Android, `AppIcon*.png` and `splash*.png` of iOS. Returns the list of the files.
+  """
+  def replace_in(dir) do
+    svg = source()
+
+    dir
+    |> Path.join("**/*.png")
+    |> Path.wildcard()
+    |> Enum.flat_map(fn path ->
+      name = Path.basename(path)
+
+      kind =
+        cond do
+          name == "ic_launcher_foreground.png" -> :adaptive
+          String.starts_with?(name, "ic_launcher") -> :icon
+          String.starts_with?(name, "AppIcon") -> :icon
+          String.starts_with?(name, "splash") -> :splash
+          true -> nil
+        end
+
+      if kind do
+        {w, h} = size(File.read!(path))
+        key = {__MODULE__, :replace, kind, w, h}
+        data = :persistent_term.get(key, nil) || draw(svg, kind, w, h)
+        :persistent_term.put(key, data)
+        File.write!(path, data)
+        [{path, kind, w, h}]
+      else
+        []
+      end
+    end)
+  end
+
+  # The size of a PNG file, from its header.
+  defp size(<<137, 80, 78, 71, 13, 10, 26, 10, _::32, "IHDR", w::32, h::32, _::binary>>),
+    do: {w, h}
 
   @doc "Draws the SVG text as a PNG file of a kind and a size."
   def draw(svg, kind, width, height) do
@@ -130,8 +177,10 @@ defmodule Colony.Icon do
         case {kind, full?} do
           {_, true} -> {w / vw, h / vh, 0.0, 0.0}
           {:icon, _} -> {w / vw, h / vh, 0.0, 0.0}
-          {:maskable, _} -> {0.8 * w / vw, 0.8 * h / vh, 0.1 * w, 0.1 * h}
-          {:wide, _} -> {h / vh, h / vh, (w - h * vw / vh) / 2, 0.0}
+          {:maskable, _} -> middle(0.8 * w, 0.8 * h, vw, vh, w, h)
+          {:adaptive, _} -> middle(0.6 * w, 0.6 * h, vw, vh, w, h)
+          {:wide, _} -> middle(h * vw / vh, h, vw, vh, w, h)
+          {:splash, _} -> middle(0.4 * min(w, h), 0.4 * min(w, h), vw, vh, w, h)
         end
 
       case shape do
@@ -143,6 +192,9 @@ defmodule Colony.Icon do
       end
     end)
   end
+
+  # The shapes in a box of the size (bw, bh) in the middle of the picture.
+  defp middle(bw, bh, vw, vh, w, h), do: {bw / vw, bh / vh, (w - bw) / 2, (h - bh) / 2}
 
   defp full_width?(%{points: points}, vw) do
     xs = Enum.map(points, &elem(&1, 0))
@@ -157,27 +209,53 @@ defmodule Colony.Icon do
 
   defp row(shapes, y, width) do
     Enum.reduce(shapes, List.duplicate({0.0, 0.0, 0.0}, width), fn shape, pixels ->
-      cover = cover(shape, y, width)
+      cond do
+        # A shape that covers all the row, with no opacity: the row has its color.
+        shape.alpha == 1 and full_row?(shape, y, width) ->
+          List.duplicate(shape.color, width)
 
-      if cover == %{} do
-        pixels
-      else
-        {r, g, b} = shape.color
-
-        pixels
-        |> Enum.with_index()
-        |> Enum.map(fn {{pr, pg, pb} = pixel, x} ->
-          case Map.get(cover, x) do
-            nil ->
-              pixel
-
-            c ->
-              a = c * shape.alpha
-              {pr + (r - pr) * a, pg + (g - pg) * a, pb + (b - pb) * a}
-          end
-        end)
+        true ->
+          blend(pixels, shape, cover(shape, y, width))
       end
     end)
+  end
+
+  defp full_row?(%{points: _} = shape, y, width) do
+    Enum.all?(0..(@rows - 1), fn sub ->
+      case spans(shape, y + (sub + 0.5) / @rows) do
+        [{x0, x1}] -> x0 <= 0 and x1 >= width
+        _ -> false
+      end
+    end)
+  end
+
+  defp full_row?(_shape, _y, _width), do: false
+
+  # The color of the shape over the pixels, with the cover of each pixel. Only the part of
+  # the row between the first and the last covered pixel changes.
+  defp blend(pixels, _shape, cover) when cover == %{}, do: pixels
+
+  defp blend(pixels, shape, cover) do
+    {first, last} = cover |> Map.keys() |> Enum.min_max()
+    {left, rest} = Enum.split(pixels, first)
+    {part, right} = Enum.split(rest, last - first + 1)
+    {r, g, b} = shape.color
+
+    part =
+      part
+      |> Enum.with_index(first)
+      |> Enum.map(fn {{pr, pg, pb} = pixel, x} ->
+        case Map.get(cover, x) do
+          nil ->
+            pixel
+
+          c ->
+            a = c * shape.alpha
+            {pr + (r - pr) * a, pg + (g - pg) * a, pb + (b - pb) * a}
+        end
+      end)
+
+    left ++ part ++ right
   end
 
   # The cover of the pixels of row y: x => part of the pixel inside the shape, 0 to 1.

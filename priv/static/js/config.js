@@ -1,3 +1,6 @@
 // The address of the game server. Empty: the server of this page. The build of an app
-// writes this file with the address of its server, for example "https://colony.example.org".
+// writes this file (app/prepare.mjs) with the address of its server.
 export const SERVER = "";
+// Only for the screenshots of the workflows of the apps: the title screen taps "Play" after
+// this many seconds. 0: never.
+export const PLAY_AFTER = 0;

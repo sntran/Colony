@@ -1,0 +1,113 @@
+# The iOS app: in each push of a branch of a plan, the workflow makes the Capacitor project
+# on a macOS runner, builds the app for the simulator, starts it with the game server of the
+# branch, and makes 3 screenshots: the title, the game and the screen with no answer of the
+# server (the simulator cannot turn its network off).
+#
+# When I start the workflow by hand and the keys are in the secrets of the repository, it
+# also signs a build and sends it to TestFlight, with the address of app/app.config.json.
+# With no keys, it skips that part. The token of the job can only read the repository.
+name: iOS app
+
+on:
+  push:
+    branches: ["feat/**"]
+    paths:
+      - "app/**"
+      - "priv/static/**"
+      - "lib/colony/icon.ex"
+      - "lib/mix/tasks/colony.icons.ex"
+      - "scripts/beam.sh"
+      - ".github/workflows/ios.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ios:
+    runs-on: macos-26
+    timeout-minutes: 75
+    env:
+      MIX_ENV: dev
+      BUILD_NUMBER: ${{ github.run_number }}
+      # "true" only when the keys of the owner are in the secrets of the repository.
+      HAS_KEYS: ${{ secrets.APP_STORE_CONNECT_API_KEY_BASE64 != '' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - name: Get beam.com
+        run: |
+          sh scripts/beam.sh "$RUNNER_TEMP/beam"
+          echo "$RUNNER_TEMP/beam" >> "$GITHUB_PATH"
+      - name: Start the game server of the branch, with 2 helpers
+        run: |
+          mix local.hex --force
+          mix deps.get
+          mix compile
+          COLONY_HELPERS=2 COLONY_SEED=2027 PORT=4000 COLONY_SAVE_FILE="$RUNNER_TEMP/world.bin" \
+            nohup mix phx.server > "$RUNNER_TEMP/server.log" 2>&1 &
+          echo $! > "$RUNNER_TEMP/server.pid"
+          for i in $(seq 1 90); do curl -fs http://127.0.0.1:4000/health && break; sleep 1; done
+      - name: Make the iOS project
+        working-directory: app
+        run: |
+          npm ci --no-audit --no-fund
+          node prepare.mjs web --server http://localhost:4000 --play-after 6
+          npx cap add ios
+          node prepare.mjs native
+      - name: Make the icons and the first screens
+        run: mix colony.icons --native app/ios
+      - name: Build the app for the simulator
+        run: |
+          xcodebuild -project app/ios/App/App.xcodeproj -scheme App -configuration Debug \
+            -sdk iphonesimulator -derivedDataPath "$RUNNER_TEMP/build" CODE_SIGNING_ALLOWED=NO build | tail -n 30
+      - name: Start the app on the simulator and make the screenshots
+        run: |
+          sh app/shots-ios.sh "$RUNNER_TEMP/build/Build/Products/Debug-iphonesimulator/App.app" shots \
+            "$(cat "$RUNNER_TEMP/server.pid")"
+      - name: Sign a build and send it to TestFlight
+        if: ${{ github.event_name == 'workflow_dispatch' && env.HAS_KEYS == 'true' }}
+        env:
+          API_KEY: ${{ secrets.APP_STORE_CONNECT_API_KEY_BASE64 }}
+          API_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          API_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/key"
+          echo "$API_KEY" | base64 -d > "$RUNNER_TEMP/key/AuthKey.p8"
+          cd app
+          node prepare.mjs web
+          npx cap sync ios
+          cd ios/App
+          auth="-allowProvisioningUpdates -authenticationKeyPath $RUNNER_TEMP/key/AuthKey.p8 -authenticationKeyID $API_KEY_ID -authenticationKeyIssuerID $API_ISSUER_ID"
+          xcodebuild -project App.xcodeproj -scheme App -configuration Release -archivePath "$RUNNER_TEMP/App.xcarchive" \
+            -destination 'generic/platform=iOS' DEVELOPMENT_TEAM="$TEAM_ID" CODE_SIGN_STYLE=Automatic $auth archive
+          cat > "$RUNNER_TEMP/export.plist" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>destination</key><string>upload</string>
+            <key>teamID</key><string>$TEAM_ID</string>
+          </dict></plist>
+          PLIST
+          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/App.xcarchive" -exportOptionsPlist "$RUNNER_TEMP/export.plist" \
+            -exportPath "$RUNNER_TEMP/export" $auth
+          rm -rf "$RUNNER_TEMP/key"
+      - name: Keep the screenshots and the log of the server
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: ios-${{ github.run_number }}
+          path: |
+            shots/
+            ${{ runner.temp }}/server.log
+          if-no-files-found: warn
