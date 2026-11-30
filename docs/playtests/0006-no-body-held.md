@@ -17,7 +17,7 @@ The decisions that the plan does not make are items 225 to 251 of
 | 5.1.5 The tests of plan 0005 and the contracts | **Met.** 139 tests pass. 8 models, 3,262 states. The monitor of the contract runs 2 more seeds with boids. |
 | 5.2 Load test with `:cells`: p95 of the tick 50 ms or less, 30 KB each second or less | **Met.** 2.53 ms, 4,991 bytes each second. |
 | 5.2 Load test with `:boids` | **Met.** 19.17 ms, 25,054 bytes each second. |
-| 5.3.1 Dead screen, seed 11, 10 runs: no time of 30 s or more with no lock and 5 spare bodies or more | **Met.** 7.2 s at the most. |
+| 5.3.1 Dead screen, seed 11, 10 runs: no time of 30 s or more with no lock and 5 spare bodies or more | **Met.** 7.2 s at the most. 10 more runs: 7.0 s at the most, and the body was never held for 1 s or more (0.9 s at the most). |
 | 5.3.2 Dead screen, seeds 2027 and 42, 5 runs each | **Met.** 6.4 s at the most. |
 | 5.3.3 One slow player and 5 fast clients, `:cells`: the body never takes food while the guide does not show the pile | **Not met.** 1 take in 2 of 3 seeds (seeds 11 and 42), reason "stand", 2 to 3 seconds after a crossing. Seed 2027 met it. |
 | 5.3.3 The same: never more than 20 s with no lock and 5 spare bodies or more | **Not met.** 16.7 s (seed 2027), 31.5 s (seed 11) and 26.8 s (seed 42). |
@@ -26,10 +26,12 @@ The decisions that the plan does not make are items 225 to 251 of
 | 5.3.4 Boids: no carrier with a goal stands still for 3 s or more | **Met.** 0.3 s at the most, 3 seeds. |
 | 5.3.4 Boids: on a bridge of one cell, carriers go in the two directions | **Met.** 9,684 to 12,396 moves to the north and 5,151 to 8,386 to the south in 10 minutes, 3 seeds. |
 | 5.3.5 Pictures of a bridge with carriers in the two directions, `:cells` and `:boids` | See [5. What a person sees](#5-what-a-person-sees). |
-| 4.4 The session runs the last commit of the branch, and one person joins it | See [The session](#the-session). |
+| 4.4 The session runs the last commit of the branch, and one person joins it | **Not met: no person joined.** Run 46360471522 ran the commit 4534cfd, and a test player joined through the tunnel and got 600 ticks in 60 s. See [The session](#the-session). |
+| 4.4 The button of a new name is dim for 2 s; the strip of the story is 44 pixels wide for a finger | **Met.** The test `names`: dim 1.5 s after the tap, bright after 2.6 s, and a tap on the dim button does not change the name. The test `longstory`: the taps on the strip move the view, as before. |
 
-Two numbers changed: the largest speed of a boid is 12 cells each second (the plan says 4)
-and the arrival stays 0 (in a cell of the goal). See [The speed of the boids](#the-speed-of-the-boids).
+One number of the plan changed: the largest speed of a boid is 12 cells each second (the
+plan says 4). The arrival stays 0 (in a cell of the goal). See
+[The speed of the boids](#the-speed-of-the-boids).
 
 **The library `boids` needs no change.** I measured with the commit `58fd763`, the head of
 `main` when I started. Later the history of `main` was written again, and a new clone
@@ -43,27 +45,29 @@ Read this first.
 - **A script played, not a person.** The scripts are the scripts of plan 0005. At a
   crossing, the camera shows the full bridge and the mark and the arrow do not show for
   about 2 seconds: the script then does not push the stick. A person can push on. This is
-  the cause of each food take with the reason "stand" (see test 3).
+  the cause of 3 of the 5 food takes with the reason "stand" (see test 3).
 - **The targets of the slow player are from plan 0005, where it played alone.** With 5
   fast clients, the fast clients lock most of the open cells. The slow script waits 0.5 to
   1.1 seconds before each tap, and it loses the race for each cell that a fast client
   also goes to.
 - **The food of boids against cells changes much from run to run.** Seed 2027 with boids
-  gave 5,859 food in one run and 6,646 in an other run. With cells, 7,024 and 7,035. With
+  gave 5,859, 6,507 and 6,646 food in three runs. With cells, 7,024 and 7,035. With
   helpers (the same moves in each run), the food is 94 % to 101 % of cells.
 - **No real phone.** Chromium draws with software at 390 x 844, on one machine with 4
   cores. The server, the browser and the fast clients run on the same machine.
 - **The page draws a worker on a straight line between two positions.** In one look of 90
-  seconds, one worker of 48 was on the water on the screen for a moment: the line between
-  two positions on land went across a corner of water. The server counts its own
-  positions, and they were never in water.
-- **The window of the grid of the boids** was 98 rows at the most in my tests. The limit
-  of 148 rows never came.
-- **The session ran with one person**, from this machine. See [The session](#the-session).
+  seconds, one worker of 48 was on the water on the screen for a moment. Most likely the
+  line between two positions on land went across a corner of water. The server counts its
+  own positions, and they were never in water.
+- **The window of the grid of the boids** was 98 rows at the most in the world that I
+  measured (5 crossings). The later rivers are 27 rows wide: by my count the window is
+  then about 115 rows. No test came to the limit of 148 rows.
+- **No person joined the session.** A test player joined through the address of the
+  tunnel and got all the ticks. See [The session](#the-session).
 
 ## 5.1 Automatic tests
 
-`mix test`: 139 tests pass, in about 220 seconds (1 slow test is excluded, as before).
+`mix test`: 139 tests pass, in 170 to 220 seconds (1 slow test is excluded, as before).
 
 | # | Test | Result |
 |---|---|---|
@@ -145,7 +149,31 @@ locks and 4 crossings in 9 runs, as in the appendix of the plan (81 to 85 locks,
 crossings). Run 2 made 79 locks and 3 crossings: the fourth crossing did not come in the 3
 minutes. The rule of a held body moved the body 2 to 8 times in each run.
 
-HELD_RUNS
+**Is the body ever held?** (section 8, item 1) The numbers above show it only through
+the time with no lock. Thus I added a direct measure (decision 249): the longest time that
+the stick pushes to an open cell or a pile and the body stays less than 0.5 cells from one
+point. I ran seed 11 ten more times with it:
+
+| Run | Locks | Crossings | Food | The longest time with no lock and 5 spare bodies or more | The longest time that the stick pushed and the body stayed in 0.5 cells | No guide and no bright button | Held body moved |
+|---|---|---|---|---|---|---|---|
+| 1 | 84 | 4 | 538 | 7.0 s | 0.9 s at [32.80, 67.96] | 0.4 s | 7 |
+| 2 | 85 | 4 | 538 | 6.5 s | 0.9 s at [37.29, 46.32] | 0.4 s | 7 |
+| 3 | 77 | 4 | 434 | 3.3 s | 0.8 s at [32.70, 68.40] | 0.4 s | 3 |
+| 4 | 82 | 4 | 487 | 5.5 s | 0.9 s at [36.86, 24.69] | 0.4 s | 7 |
+| 5 | 77 | 4 | 410 | 4.4 s | 0.9 s at [33.90, 64.55] | 0.4 s | 3 |
+| 6 | 77 | 4 | 421 | 5.0 s | 0.9 s at [40.72, 42.85] | 0.4 s | 3 |
+| 7 | 78 | 3 | 425 | 4.0 s | 0.9 s at [39.96, 42.03] | 0.4 s | 6 |
+| 8 | 76 | 4 | 397 | 6.9 s | 0.9 s at [38.50, 44.37] | 0.4 s | 8 |
+| 9 | 84 | 4 | 498 | 6.0 s | 0.9 s at [37.97, 45.23] | 0.4 s | 6 |
+| 10 | 81 | 4 | 442 | 3.2 s | 0.9 s at [38.47, 44.43] | 0.4 s | 5 |
+
+All 40 targets are met: **the body was never held** for 1 second or more (the target is
+less than 3 seconds). 0.9 seconds is the time that the script pushes into the water
+beside an open cell before its tap, or the 0.6 seconds of the rule of a held body and the
+first step along the way. The first 10 runs of this measure counted also the wait at the
+nest when the guide shows the nest (rule 4): up to 5 seconds at the center of the nest.
+That is not a held body: the mark is on the body, and the script pushes a little to it.
+The measure now counts only a push to an open cell or a pile.
 
 ### 3 and 4. One slow player and 5 fast clients, 10 minutes
 
@@ -177,31 +205,32 @@ run did not measure.
 The runs at one time on two ports gave: cells 15.9, 24.2 and 14.4 s, boids 88.5, 62.8 and
 68.1 s; food with boids 94 %, 102 % and 82 % of cells.
 
-**The food takes with the reason "stand".** With the trace (`TRACE=1`) on seed 42 I saw the
-moment: at 41 s a crossing came, the camera showed the full bridge, and the mark and the
-arrow did not show. The script did not push, the body was on a pile, and after 1 second it
-took food. 3 of the 5 "stand" takes of the runs alone came 2 to 3 seconds after a crossing (seed 11:
-take at 210.7 s, crossing at 208 s; seed 42 with cells: take at 41.8 s, crossing at 39 s;
-seed 42 with boids: take at 40.9 s, crossing at 38 s). For the other 2 takes (seed 11
-with boids at 11.5 s, and the second run of seed 2027 with boids at 37.2 s) no crossing
-was near, and I did not find the cause.
-With 5
-fast clients, a crossing comes each 40 seconds, and the way to the next crossing place
-goes across the newest pile. Alone (plan 0005), the slow player crossed fewer rivers, and
-this did not occur.
+**The food takes with the reason "stand".** With the trace (`TRACE=1`) on seed 42 I saw
+the moment: at 41 s a crossing came, the camera showed the full bridge, and the mark and
+the arrow did not show. The script did not push, the body was on a pile, and after 1
+second it took food. 3 of the 5 "stand" takes of the runs alone came 2 to 3 seconds after
+a crossing (seed 11 with cells: take at 210.7 s, crossing at 208 s; seed 42 with cells:
+take at 41.8 s, crossing at 39 s; seed 42 with boids: take at 40.9 s, crossing at 38 s).
+For the other 2 takes (seed 11 with boids at 11.5 s, and the second run of seed 2027 with
+boids at 37.2 s), no crossing was near, and I did not find the cause. With 5 fast clients,
+a crossing comes each 40 seconds, and the way to the next crossing place goes across the
+newest pile. Alone (plan 0005), the slow player crossed fewer rivers, and this did not
+occur.
 
 **The long times with no lock.** The body was never held: with the stick pushing, the body
 stayed in 0.5 cells for 1.9 seconds at the most. The trace of seed 2027 with boids shows
-the cause: the fast clients build a wide bridge, and the guide of the slow player goes
-from an open cell at the tip of the bridge (row 285) to an open cell that makes the bridge
-wider, 20 rows back (row 263), and back. Each time that the body comes near its cell, a
-fast client locks it first, because the slow script waits 0.5 to 1.1 seconds before a
-tap. The body walks to and fro for a minute. With cells, the same occurs, but for a
-shorter time (31.5 s at the most). With boids, a lock gives the body of the spare body
-nearest to the open cell by its position: that spare body is always at the front, so a
-fast client gets its next body at the front and is first at more cells. I did not prove
-this cause: it is the difference that I see between the two traces. With helpers in place
-of the scripts, the two moves give the same crossings and the same locks (see below).
+the cause there: the fast clients build a wide bridge, and the guide of the slow player
+goes from an open cell at the tip of the bridge (row 285) to an open cell that makes the
+bridge wider, 20 rows back (row 263), and back. Each time that the body comes near its
+cell, a fast client locks it first, because the slow script waits 0.5 to 1.1 seconds
+before a tap. The body walks to and fro for a minute. With cells, the times were shorter
+(16.7 to 31.5 s). In the trace of seed 42 with cells, the 30 seconds were a walk to a new
+crossing place far away, and the food of a "stand" take that the body carried to the
+nest. Why boids make the slow player lose more races, I did not prove. One difference:
+with boids, a lock gives the body of the spare body nearest to the open cell by its
+position, and that spare body is always at the front, so a fast client gets its next
+body at the front. With helpers in place of the scripts, the two moves give the same
+crossings and the same locks (below).
 
 **The food with boids.** With 5 helpers in place of the browser and the fast clients (the
 same moves in each run, 10 minutes):
@@ -263,7 +292,8 @@ with only `flow` and `walls`, the carriers brought 108 of 144.
 
 I use **12 cells each second and the arrival 0** (a worker gets to its goal in a cell of
 the goal: the cell and the open cells beside it). The mean speed of the carriers is then
-3.2 to 4.8 cells each second: near the 4 cells each second of the workers of now. An
+3.2 to 4.8 cells each second on the save of seed 2027: near the 4 cells each second of the
+workers of now. An
 arrival of 3 cells gives food to a carrier 3 cells from the pile, and a person sees that.
 
 ## Faults that I found and repaired
@@ -278,6 +308,8 @@ arrival of 3 cells gives food to a carrier 3 cells from the pile, and a person s
    before the body got to the bridge, and the pictures had no carrier. Now the test waits
    for carriers in the two directions.
 5. **Two play tests at one time used one save file.** Now each port has its own file.
+6. **The play session could not get the library** after the history of `boids` was written
+   again, and **the quick tunnel can be refused** for a time. See [The session](#the-session).
 
 ## Things that can confuse a player
 
@@ -312,4 +344,43 @@ No other number of the game changed.
 
 ## The session
 
-SESSION
+| Target | Result |
+|---|---|
+| On `main`, one commit with only the workflow file: the input `worker_move` with `cells` as the default | **Met.** Commit a0ff1fe. It also changes the default branch to `feat/0006-no-body-held`. |
+| The session runs the last commit of the branch | **Met.** Run 46360471522, "success", on the commit 4534cfd with `worker_move: boids`. |
+| One person joins it | **Not met.** A test player joined, not a person (see below). |
+
+Three runs were necessary:
+
+1. **Run 46359554728 failed in 2 seconds.** The runner could not get the commit `58fd763`
+   of `boids`: the history of `main` of the library was written again, and that commit is
+   on no branch now. My machine had it from before. The dependency is now `f9cabbc`, with
+   the same tree (decision 233).
+2. **Run 46359930388 failed after 2 minutes.** The server started with boids, but the
+   service of quick tunnels answered "429". The script now tries the tunnel 3 times, 30
+   seconds apart.
+3. **Run 46360471522 succeeded.** The tunnel answered at the first try. Then a test player
+   (`mix colony.join`, new in this plan) joined through the address of the tunnel for 60
+   seconds: the server gave it the name "Nimble Reed 74", and it got 600 ticks in 60
+   seconds, the ticks 1 to 600 of the world. After 5 minutes the time was at its end, and
+   the artifact has the world file, the records and the log of the server.
+
+**No person joined.** I cannot read the address of the tunnel while a job runs: the log
+of a job is there only at its end. A quick tunnel from my machine was also refused (429).
+Thus the player that joined is the test player of the script, through the same address
+and the same TLS connection as a phone. The commits after 4534cfd change only the report.
+
+## What this version tells me about section 8
+
+1. **"In 10 runs of the dead screen of seed 11, the body is never held":** yes. In 20 runs
+   the time with no lock was 7.2 seconds at the most, and in the last 10 runs the body
+   never stayed in 0.5 cells for 1 second while the stick pushed to its target.
+2. **"I play on my phone, I push at the mark, and my body always gets there":** you must
+   try it. The automatic tests put the body in 72 hard places by hand, and it got to the
+   open cell from each of them in 2.2 seconds or less.
+3. **"With boids, I see the carriers go across a bridge in two streams, the game keeps its
+   pace, and the load test meets its targets":** the two streams and the load test, yes.
+   The pace: with helpers, boids give the same crossings and 94 % to 101 % of the food.
+   With the scripts of 5 fast clients and a slow player, the slow player locked 30 to 47 %
+   fewer times, and two of four runs had less than 90 % of the food. I do not know yet if
+   a person sees this.
