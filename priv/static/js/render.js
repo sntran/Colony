@@ -317,6 +317,11 @@ export class Renderer {
     if (!gl) throw new Error("WebGL2");
     this.gl = gl;
     this.scale = Math.min(globalThis.devicePixelRatio || 1, 2);
+    // The size of the canvas on the page. resize() reads it one time in each frame: a read
+    // of clientWidth after a change of the style of a label makes the browser do the layout
+    // again at once, and the labels change in each frame.
+    this.pageWidth = canvas.clientWidth || 1;
+    this.pageHeight = canvas.clientHeight || 1;
     this.ready = false;
 
     const common = ["uViewProj", "uEye", "uTime", "uFog", "uLight", "uFogRange"];
@@ -743,8 +748,10 @@ export class Renderer {
   // canvas for each pixel of the page.
   resize() {
     const canvas = this.canvas;
-    const width = Math.max(1, Math.round(canvas.clientWidth * this.scale));
-    const height = Math.max(1, Math.round(canvas.clientHeight * this.scale));
+    this.pageWidth = canvas.clientWidth || 1;
+    this.pageHeight = canvas.clientHeight || 1;
+    const width = Math.max(1, Math.round(this.pageWidth * this.scale));
+    const height = Math.max(1, Math.round(this.pageHeight * this.scale));
     if (canvas.width !== width || canvas.height !== height) {
       canvas.width = width;
       canvas.height = height;
@@ -773,8 +780,8 @@ export class Renderer {
     const far = this.fogRange[1];
     let south = eye[2];
     let north = eye[2];
-    const width = this.canvas.clientWidth || 1;
-    const height = this.canvas.clientHeight || 1;
+    const width = this.pageWidth;
+    const height = this.pageHeight;
     for (const [x, y] of [[0, 0], [width, 0], [0, height], [width, height], [width / 2, 0]]) {
       let z;
       const at = this.pick(x, y, 0);
@@ -816,7 +823,7 @@ export class Renderer {
   project(x, y, z) {
     const at = project(this.viewProj, x, y, z);
     if (!at) return null;
-    return [(at[0] * 0.5 + 0.5) * this.canvas.clientWidth, (0.5 - at[1] * 0.5) * this.canvas.clientHeight];
+    return [(at[0] * 0.5 + 0.5) * this.pageWidth, (0.5 - at[1] * 0.5) * this.pageHeight];
   }
 
   // True if a point on the ground is in the picture, with a margin for the size of a body.
@@ -833,8 +840,8 @@ export class Renderer {
   // The point of the world at the height `y` below a position on the page.
   pick(pageX, pageY, y) {
     const { forward, right, up, tan, aspect } = this.basis;
-    const nx = (pageX / this.canvas.clientWidth) * 2 - 1;
-    const ny = 1 - (pageY / this.canvas.clientHeight) * 2;
+    const nx = (pageX / this.pageWidth) * 2 - 1;
+    const ny = 1 - (pageY / this.pageHeight) * 2;
     const direction = [0, 1, 2].map((i) => forward[i] + right[i] * nx * tan * aspect + up[i] * ny * tan);
     if (direction[1] >= -0.0001) return null;
     const t = (y - this.eye[1]) / direction[1];

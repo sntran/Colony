@@ -83,6 +83,44 @@ async function frameTime(session, ground = false) {
   }, ground);
 }
 
+// The work of the main thread of a page in each frame, from a trace of 3 seconds. With no
+// graphics card, Chromium composites the page with software: in each frame it reads back
+// the picture of the WebGL canvas (ReadPixels) and waits for the software drawing. A phone
+// composites with its GPU and has no such read. The result separates the two.
+async function pageWork(session, cdp) {
+  // The same pixels as frameTime().
+  const scale = await session.page.evaluate(() => {
+    const before = window.colony.renderer.scale;
+    window.colony.renderer.scale = 1;
+    return before;
+  });
+  const events = [];
+  cdp.on("Tracing.dataCollected", (data) => events.push(...data.value));
+  const done = new Promise((resolve) => cdp.once("Tracing.tracingComplete", resolve));
+  await cdp.send("Tracing.start", { categories: "devtools.timeline,disabled-by-default-devtools.timeline,gpu", transferMode: "ReportEvents" });
+  await sleep(3000);
+  await cdp.send("Tracing.end");
+  await done;
+  await session.page.evaluate((before) => (window.colony.renderer.scale = before), scale);
+  const threads = new Map();
+  for (const e of events) if (e.name === "FireAnimationFrame") threads.set(`${e.pid}:${e.tid}`, (threads.get(`${e.pid}:${e.tid}`) || 0) + 1);
+  const [main, frames] = [...threads].sort((a, b) => b[1] - a[1])[0];
+  const sum = (names) => events.filter((e) => e.ph === "X" && e.dur && `${e.pid}:${e.tid}` === main && names.includes(e.name)).reduce((total, e) => total + e.dur / 1000, 0);
+  // The busy time: the tasks of the main thread, with no task inside another one.
+  const tasks = events.filter((e) => e.ph === "X" && e.dur && `${e.pid}:${e.tid}` === main && e.name === "RunTask").sort((a, b) => a.ts - b.ts);
+  let busy = 0;
+  let end = 0;
+  for (const task of tasks) {
+    if (task.ts >= end) {
+      busy += task.dur / 1000;
+      end = task.ts + task.dur;
+    }
+  }
+  const each = (value) => Number((value / frames).toFixed(1));
+  const read = sum(["GLES2::ReadPixels"]);
+  return { frames, busy: each(busy), read: each(read), page: each(busy - read), script: each(sum(["FireAnimationFrame"])), layout: each(sum(["UpdateLayoutTree", "Layout"])), paint: each(sum(["Paint", "PrePaint"])) };
+}
+
 // The sizes of the messages that a page gets in its first seconds, in bytes.
 function countMessages(session) {
   const sizes = [];
@@ -193,7 +231,7 @@ const tests = {
             });
             if (onPile && !state.carry && state.guide !== "pile") {
               across++;
-              // A plain picture: session.shot stops the page for about 1.5 seconds, and the body
+              // A plain picture: session.shot stops the page for about 3 seconds, and the body
               // then stands on the pile and takes food (plan 0007, 4.2).
               if (across === 1 && seed === SEEDS[0]) await session.page.screenshot({ path: path.join(SHOTS, "walk-across-pile.jpg"), type: "jpeg", quality: 82 });
             }
@@ -1008,12 +1046,15 @@ const tests = {
         const players = await session.page.evaluate(() => window.colony.world.names.size);
         samples.push({ ...(await frameTime(session)), players });
       }
+      const work = await pageWork(session, cdp);
       await cdp.send("Emulation.setCPUThrottlingRate", { rate: 1 });
       await session.shot(path.join(SHOTS, "slowphone.jpg"));
       await fast;
       const medians = samples.map((sample) => sample.median).sort((a, b) => a - b);
       console.log(`  the processor 4 times slower, 390 x 844, 20 players: ${samples.map((sample) => `median ${sample.median} ms, 95th percentile ${sample.p95} ms (${sample.players} names, ${sample.parts} of ${sample.all} parts)`).join("; ")}`);
+      console.log(`  in a trace of ${work.frames} frames: the main thread of the page works ${work.busy} ms in each frame; of that, ${work.read} ms is the read back of the picture (ReadPixels), and ${work.page} ms is the page: its code ${work.script} ms, style and layout ${work.layout} ms, paint ${work.paint} ms`);
       check("slowphone", "the median frame time is 33 ms or less", medians[1] <= 33, `${medians[1]} ms`);
+      check("slowphone", "the work of the page in each frame, with no read back of the picture, is 33 ms or less", work.page <= 33, `${work.page} ms`);
       check("slowphone", "the page has no error", session.errors.length === 0, session.errors.slice(0, 2).join(" | "));
     } finally {
       await browser.close();

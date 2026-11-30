@@ -1139,7 +1139,7 @@ These are the decisions that the plan does not make. The plan is
 288. **The cause of a "stand" take with no crossing near it.** In the slow test, the first
      time that the body is on a pile with no food, the test made a picture
      (`walk-across-pile.jpg`) with `session.shot`. That stops the time of the page for
-     about 1.5 seconds: the page sends no move, and the body stands on the pile. The server
+     about 3 seconds: the page sends no move, and the body stands on the pile. The server
      then gives food with the reason "stand" (seed 2027, tick 241: the trace has no line
      from 22.0 to 25.8 seconds). The test now makes a plain picture, with no stop. The
      plan 0006 runs made the same picture in seed 2027 only.
@@ -1164,3 +1164,30 @@ These are the decisions that the plan does not make. The plan is
      dialogs of errors (`hide_error_dialogs`) and stops the launcher before each picture.
      The Gradle build tries again two times: Maven Central can answer 429 (too many
      requests) to a runner.
+294. **The size of the canvas, one time in each frame.** `Renderer.project` read
+     `canvas.clientWidth` and `clientHeight`. The labels of the names change their style in
+     each frame, and each such read after a change makes the browser do the layout again at
+     once: 20 or more layouts in each frame with 20 players. Now `resize()` reads the size
+     one time at the start of the frame, and `project`, `pick`, the arrow and the view of
+     the guide use it. With the processor 4 times slower, `project` took 296 ms of 4
+     seconds before, and is not in the profile now.
+295. **The frame time of the slow phone test.** The test machine has no graphics card. Then
+     Chromium (the headless shell and the full Chromium) composites the page with
+     software: in each frame, it reads back the picture of the WebGL canvas
+     (`GLES2::ReadPixels`) and waits for the drawing of SwiftShader. In a trace, that was
+     38 to 68 ms of each frame. A phone composites with its GPU and has no such read. The
+     test thus also gives the work of the main thread of the page in each frame, with no
+     read back, from a trace of 3 seconds.
+296. **Maven Central and the runners.** Maven Central answered 429 (too many requests) to
+     the Android workflow in 2 of 5 runs, also after the tries again. I did not change the
+     repositories of Gradle: a mirror is a change of where the build gets its code, and that
+     is a decision of the owner. The workflow tries the build 3 times. If the answers 429
+     stay, a mirror or a cache of Gradle is the next step.
+297. **The start of the iOS app on the simulator** can come before the home screen of the
+     simulator is ready (`FBSOpenApplicationServiceErrorDomain`): the simulator of the runner
+     needed up to 9.5 minutes to start. The script tries the start again each 15 seconds.
+298. **The date of a new world.** The world ticks only with a person in it, and the server
+     set the start of the world at its first tick. The first person of a new world got the
+     hello before that tick: the page showed the date 1/1/1970 in the story until it loaded
+     again (the pictures of the stores showed it). The fault is from plan 0003. Now the
+     server gives a new world its start when it makes the world.

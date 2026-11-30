@@ -18,8 +18,8 @@ defmodule Mix.Tasks.Colony.Icons do
   @impl true
   def run(args) do
     {opts, _} = OptionParser.parse!(args, strict: [out: :string, native: :string])
+    # Only the code and the config: the task does not start the game server.
     Mix.Task.run("app.config")
-    Application.ensure_all_started(:colony) |> ignore()
 
     if dir = opts[:out] do
       File.mkdir_p!(dir)
@@ -36,6 +36,4 @@ defmodule Mix.Tasks.Colony.Icons do
       end
     end
   end
-
-  defp ignore(_), do: :ok
 end

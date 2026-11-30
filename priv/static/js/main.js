@@ -644,7 +644,7 @@ function moveCamera(dt, time) {
     x = grid.x(world.nest) + Math.sin(time * 0.07) * 6;
     z = south + part * Math.max(0, north * ROW_STEP - south);
     turn = 0.25 * Math.sin(time * 0.09);
-    const tall = canvas.clientWidth < canvas.clientHeight ? 1.5 : 1;
+    const tall = renderer.pageWidth < renderer.pageHeight ? 1.5 : 1;
     height = 8.2 * tall;
     distance = 9 * tall;
     rate = 0.6;
@@ -724,7 +724,7 @@ let arrow = null;
 // The arrow also shows while the camera shows the bridge of a crossing: the person always
 // sees where to go next (plan 0007).
 function moveArrow() {
-  arrow = story.running || !me.alive || world.time < me.arrive ? null : guide.arrow(me, player.current, (x, y, z) => renderer.project(x, y, z), canvas.clientWidth, canvas.clientHeight);
+  arrow = story.running || !me.alive || world.time < me.arrive ? null : guide.arrow(me, player.current, (x, y, z) => renderer.project(x, y, z), renderer.pageWidth, renderer.pageHeight);
   const element = $("arrow");
   element.hidden = !arrow;
   if (arrow) {
@@ -1074,7 +1074,6 @@ function buildPicture(time) {
 
 let solidKey = "";
 let opened = false;
-// A test stops the time of the page for a screenshot of one moment.
 // A test stops the time of the page for a screenshot of one moment (see `freeze`).
 let frozen = false;
 let frozenAt = 0;
@@ -1181,7 +1180,7 @@ window.colony = {
     if (!world.ready) return { lock: false, button: "dim", me: null, mark: null, arrow: null };
     // The mark shows only when the light of a lock got to the new body.
     const guideNow = world.time >= me.arrive ? player.current : null;
-    return guide.view(me, button, guideNow, arrow, (x, y, z) => renderer.project(x, y, z), canvas.clientWidth, canvas.clientHeight);
+    return guide.view(me, button, guideNow, arrow, (x, y, z) => renderer.project(x, y, z), renderer.pageWidth, renderer.pageHeight);
   },
   button: () => button,
 };

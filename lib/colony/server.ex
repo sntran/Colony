@@ -96,6 +96,11 @@ defmodule Colony.Server do
           World.new(cfg)
       end
 
+    # The start of the world is the time of its first tick. The world ticks only with a
+    # person in it, and the first person gets the hello before that tick: the server thus
+    # gives a new world its start now (else the page shows the date 0, 1970).
+    world = %{world | start: world.start || System.os_time(:second)}
+
     rate = world.p.rate
 
     state = %{
