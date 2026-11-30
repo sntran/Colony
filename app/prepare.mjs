@@ -6,7 +6,8 @@
 // "web" copies the files of the page (priv/static) into www/, with the address of the
 // server in www/js/config.js, and writes capacitor.config.json. The address comes from
 // app.config.json, or from --server (a test build, for example http://10.0.2.2:4000).
-// With --play-after, the title screen taps "Play" by itself after some seconds, and
+// With --play-after, the title screen taps "Play" by itself some seconds after the world
+// is ready, and
 // --scale sets the canvas pixels for each page pixel: only for the screenshots of the
 // workflows, on an emulator or a simulator with no graphics card.
 //
@@ -55,7 +56,7 @@ function web() {
   writeFileSync(
     path.join(www, "js/config.js"),
     `// Written by app/prepare.mjs: the address of the game server of this app.\nexport const SERVER = ${JSON.stringify(server)};\n` +
-      `// Only for the screenshots of the workflows: the title screen taps "Play" after this many seconds.\nexport const PLAY_AFTER = ${playAfter};\n` +
+      `// Only for the screenshots of the workflows: the title screen taps "Play" this many seconds after the world is ready.\nexport const PLAY_AFTER = ${playAfter};\n` +
       `// Only for the screenshots of the workflows: the canvas pixels for each page pixel. 0: the page selects it.\nexport const SCALE = ${scale};\n`,
   );
   const capacitor = {

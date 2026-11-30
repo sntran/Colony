@@ -1117,8 +1117,9 @@ These are the decisions that the plan does not make. The plan is
      simulator of iOS cannot turn its network off: its third screenshot is "The game server
      does not answer", after the workflow stops the server for 36 seconds.
 283. **`PLAY_AFTER`** in `priv/static/js/config.js` is 0. Only the test builds of the
-     workflows set it (12 seconds): the app taps "Play" by itself, for the screenshot of the
-     game. The emulator draws with software: the page loads in about 6 seconds.
+     workflows set it: the app taps "Play" by itself that many seconds after the world is
+     ready (10 seconds on Android, 60 seconds on iOS), for the screenshot of the game. The
+     emulator and the simulator draw with software: the page loads in 6 to 40 seconds.
 284. **The secrets of the workflows.** The two workflows of the apps read the signing keys
      from the secrets of the repository, only in the step that signs. With no keys they
      skip that step. Their token can still only read the repository. I changed

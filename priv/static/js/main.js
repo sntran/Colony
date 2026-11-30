@@ -156,8 +156,12 @@ if (onlyLook) look = true;
 else shell.showTitle(lastName());
 // The page starts with the class "loading" (index.html): no controls show while it loads.
 document.body.classList.remove("loading");
-// Only in a build for the screenshots of a workflow: "Play" by itself.
-if (PLAY_AFTER > 0 && !onlyLook) setTimeout(startPlay, PLAY_AFTER * 1000);
+// Only in a build for the screenshots of a workflow: "Play" by itself, PLAY_AFTER seconds
+// after the world is ready. The title screen shows the world for that time.
+if (PLAY_AFTER > 0 && !onlyLook) {
+  const playLater = () => (world.ready ? setTimeout(startPlay, PLAY_AFTER * 1000) : setTimeout(playLater, 500));
+  playLater();
+}
 
 // The service worker keeps the files of the page for a load with no network. The app has
 // the files in it: it needs no worker.

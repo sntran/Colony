@@ -1,7 +1,7 @@
 #!/bin/sh
 # The 3 screenshots of the Android app on the emulator: the title, the game and the screen
 # with no network. The workflow .github/workflows/android.yml runs it. The app of the test
-# taps "Play" by itself 16 seconds after the start of its code (prepare.mjs --play-after).
+# taps "Play" by itself 10 seconds after the world is ready (prepare.mjs --play-after).
 # The emulator draws with software: the page loads in about 6 seconds.
 set -eu
 OUT=${1:-shots}

@@ -61,8 +61,9 @@ until xcrun simctl launch --stdout="$console" --stderr="$console" "$udid" com.sn
     sleep 15
 done
 say "the app started"
-# The simulator of a runner draws with software: the code of the page starts after 20 to
-# 40 seconds. The test build taps "Play" 40 seconds after that (prepare.mjs --play-after).
+# The simulator of a runner draws with software: the world of the page is ready after 10
+# to 40 seconds. The test build taps "Play" 60 seconds after that (prepare.mjs
+# --play-after).
 sleep 60
 xcrun simctl io "$udid" screenshot "$OUT/ios-title.png"
 say "the title"
