@@ -31,7 +31,10 @@ The decisions that the plan does not make are items 225 to 251 of
 Two numbers changed: the largest speed of a boid is 12 cells each second (the plan says 4)
 and the arrival stays 0 (in a cell of the goal). See [The speed of the boids](#the-speed-of-the-boids).
 
-**The library `boids` needs no change.** I used the commit `58fd763`.
+**The library `boids` needs no change.** I measured with the commit `58fd763`, the head of
+`main` when I started. Later the history of `main` was written again, and a new clone
+cannot get `58fd763`. The dependency is now `f9cabbc`: the same merge in the new history,
+with the same tree, thus the same code (decision 233).
 
 ## What these tests do not show
 

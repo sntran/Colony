@@ -869,9 +869,13 @@ These are the decisions that the plan does not make. The plan is
 
 ### The workers that flock (a trial)
 
-233. **The library.** `boids` at the commit `58fd763a8baf4974d401d3097c10afa98d5b813d`,
-     the head of `main` when the work started. It is Erlang code only, and it needs
-     Erlang/OTP 29: beam.com of the project has it. I did not need a change of the library.
+233. **The library.** `boids` at the commit `f9cabbc5774f6e04d472a498b4fea6ee684aa935`.
+     When the work started, the head of `main` was `58fd763`. Later the history of `main`
+     was written again, and `58fd763` is on no branch now: a new clone cannot get it, and
+     the first play session stopped there. `f9cabbc` is the same merge (pull request 27)
+     in the new history, with the same tree (`1d910b1`): the code is the same. It is Erlang
+     code only, and it needs Erlang/OTP 29: beam.com of the project has it. I did not need
+     a change of the library.
 234. **The window of the grid** is from an even row R0 to 6 rows above the north bank of
      the river that the colony builds across. R0 is 8 rows below the lowest of: the nest,
      the piles with food that a body can walk to from the nest, and the newest old nest

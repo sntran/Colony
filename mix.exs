@@ -26,7 +26,7 @@ defmodule Colony.MixProject do
       {:bandit, "~> 1.15"},
       # The workers that flock (`worker_move: :boids` in config/game.exs). The library is
       # Erlang code only.
-      {:boids, github: "sntran/boids", ref: "58fd763a8baf4974d401d3097c10afa98d5b813d"},
+      {:boids, github: "sntran/boids", ref: "f9cabbc5774f6e04d472a498b4fea6ee684aa935"},
       # The TLA+ contracts of the game. The checker is Elixir only. It is not in the server
       # that runs: the tests and `mix accord.check` use it.
       {:accord, github: "sntran/accord", branch: "feat/native-tla-checker", only: [:dev, :test]}
