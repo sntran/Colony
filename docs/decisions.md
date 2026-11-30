@@ -1180,7 +1180,7 @@ These are the decisions that the plan does not make. The plan is
      test thus also gives the work of the main thread of the page in each frame, with no
      read back, from a trace of 3 seconds.
 296. **Maven Central and the runners.** Maven Central answered 429 (too many requests) to
-     the Android workflow in 2 of 5 runs, also after the tries again. I did not change the
+     the Android workflow in 3 of 6 runs, also after the tries again. I did not change the
      repositories of Gradle: a mirror is a change of where the build gets its code, and that
      is a decision of the owner. The workflow tries the build 3 times. If the answers 429
      stay, a mirror or a cache of Gradle is the next step.
