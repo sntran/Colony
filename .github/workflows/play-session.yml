@@ -16,7 +16,7 @@ on:
       branch:
         description: The branch that has the game
         type: string
-        default: feat/0005-fair-food-and-names
+        default: feat/0006-no-body-held
       minutes:
         description: How long the server runs (120 or fewer)
         type: number
@@ -25,6 +25,13 @@ on:
         description: The number of helpers
         type: number
         default: 0
+      worker_move:
+        description: "How the workers move: cells (one cell at a time) or boids (as a flock)"
+        type: choice
+        options:
+          - cells
+          - boids
+        default: cells
 
 permissions:
   contents: read
@@ -58,6 +65,7 @@ jobs:
         env:
           MINUTES: ${{ inputs.minutes }}
           HELPERS: ${{ inputs.helpers }}
+          WORKER_MOVE: ${{ inputs.worker_move }}
         run: sh scripts/play_session.sh
       - name: Save the world file, the records and the story
         if: always()
