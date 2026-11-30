@@ -155,6 +155,7 @@ const tests = {
         let taken = 0;
         let across = 0;
         const gap = { from: null, locks: 0, longest: 0, at: 0 };
+        const trace = { last: -1 };
         const final = await playNew(session, {
           slow: true,
           seed,
@@ -177,6 +178,18 @@ const tests = {
               across++;
               if (across === 1 && seed === SEEDS[0]) await session.shot(path.join(SHOTS, "walk-across-pile.jpg"));
             }
+            // With TRACE=1: one line each second about the slow player. It changes nothing
+            // that the script does.
+            if (process.env.TRACE && Math.floor(seconds) !== Math.floor(trace.last)) {
+              trace.last = seconds;
+              const look = await session.page.evaluate(() => {
+                const { world, player } = window.colony;
+                const current = player.current;
+                const grid = world.grid;
+                return { you: world.you, cell: grid.cellAt(world.me.x, world.me.z), target: current ? current.cell : null, open: world.open.size, button: window.colony.button() };
+              });
+              console.log(`    trace ${seconds.toFixed(1)} s: player ${look.you} at [${state.x.toFixed(2)}, ${state.z.toFixed(2)}] cell ${look.cell}, guide ${state.guide} to ${look.target}, button ${look.button}, ${look.open} open cells, ${state.spare} spare, ${state.locks} locks, carry ${state.carry}, helds ${state.helds}`);
+            }
             // The time with no lock while the colony has 5 spare bodies or more.
             if (state.stage < 2 || state.locks !== gap.locks || state.spare < 5) {
               gap.locks = state.locks;
@@ -196,7 +209,23 @@ const tests = {
         }
         const takes = foodTakes(server.log());
         const food = (await session.state()).food;
-        console.log(`  seed ${seed}: ${final.locks} locks, ${final.stage - 1} crossings, ${food} food at the nest, first food ${firstFood === null ? "none" : firstFood.toFixed(0) + " s"}, crossings ${JSON.stringify(crossings)}, food taken ${taken} times, ${unwanted} with no guide to the pile, the reasons of the server ${JSON.stringify(takes)}, ${across} looks with the body on a pile and no food, the longest time with no lock and 5 spare bodies or more ${gap.longest.toFixed(1)} s (at ${gap.at} s), with the stick pushing ${session.held.seconds} s at ${JSON.stringify(session.held.at)}, the held body went along the way ${final.helds} times, the longest time with no guide and no bright button ${session.longestIdle.toFixed(1)} s`);
+        // With workers that flock: the numbers of the flock in the log of the server.
+        const flock = [...server.log().matchAll(/flock: tick \d+, \d+ steps, (\d+) positions in water, the longest time that a carrier with a goal stood still ([\d.]+) s, moves on a bridge of one body: (\d+) north, (\d+) south/g)];
+        if (flock.length > 0) {
+          const wet = flock.reduce((sum, m) => sum + Number(m[1]), 0);
+          const still = Math.max(...flock.map((m) => Number(m[2])));
+          const north = flock.reduce((sum, m) => sum + Number(m[3]), 0);
+          const south = flock.reduce((sum, m) => sum + Number(m[4]), 0);
+          console.log(`  seed ${seed}: the flock: ${wet} positions in water, the longest time that a carrier with a goal stood still ${still} s, moves of carriers on a bridge of one body: ${north} north, ${south} south`);
+          check("slow", `seed ${seed}: no worker in water`, wet === 0, `${wet}`);
+          check("slow", `seed ${seed}: no carrier stands still for 3 seconds or more while it has a goal`, still < 3, `${still} s`);
+          check("slow", `seed ${seed}: on a bridge of one body, carriers go in the two directions`, north > 0 && south > 0, `${north} north, ${south} south`);
+        }
+        // The food takes of the slow player in the log of the server.
+        const you = await session.page.evaluate(() => window.colony.world.you);
+        const mine = server.log().split("\n").filter((line) => line.includes(`food take:`) && line.includes(`player ${you},`));
+        console.log(`  seed ${seed}: the food takes of the slow player (player ${you}) in the log of the server: ${mine.map((line) => line.replace(/^.*food take: /, "")).join("; ")}`);
+        console.log(`  seed ${seed}: ${final.locks} locks, ${final.stage - 1} crossings, ${food} food at the nest, first food ${firstFood === null ? "none" : firstFood.toFixed(0) + " s"}, crossings ${JSON.stringify(crossings)}, food taken ${taken} times, ${unwanted} with no guide to the pile, the reasons of the server ${JSON.stringify(takes)}, ${across} looks with the body on a pile and no food, the longest time with no lock and 5 spare bodies or more ${gap.longest.toFixed(1)} s (at ${gap.at} s), with the stick pushing ${session.held.seconds} s at ${JSON.stringify(session.held.at)}, the longest time that the stick pushed to an open cell or a pile and the body stayed in 0.5 cells ${session.stuck.seconds} s at ${JSON.stringify(session.stuck.at)}, the held body went along the way ${final.helds} times, the longest time with no guide and no bright button ${session.longestIdle.toFixed(1)} s`);
         check("slow", `seed ${seed}: the body never takes food while the guide does not show the pile`, unwanted === 0, `${unwanted} of ${taken}`);
         check("slow", `seed ${seed}: after the first crossing, never more than 20 s with no lock while the colony has 5 spare bodies or more`, crossings.length > 0 && gap.longest <= 20, `${gap.longest.toFixed(1)} s`);
         check("slow", `seed ${seed}: the page has no error`, session.errors.length === 0, session.errors.slice(0, 2).join(" | "));
@@ -384,7 +413,8 @@ const tests = {
             },
           });
           const takes = foodTakes(server.log());
-          console.log(`  seed ${seed}, run ${run}: ${final.locks} locks, ${final.stage - 1} crossings, ${final.food} food, buttons ${[...buttons].join(" ")}, the longest time with no lock and 5 spare bodies or more ${gap.longest.toFixed(1)} s (from ${gap.at} s), with the stick pushing ${session.held.seconds} s at ${JSON.stringify(session.held.at)}, the longest time with no guide and no bright button ${session.longestIdle.toFixed(1)} s, food takes ${JSON.stringify(takes)}, the held body went along the way ${final.helds} times`);
+          console.log(`  seed ${seed}, run ${run}: ${final.locks} locks, ${final.stage - 1} crossings, ${final.food} food, buttons ${[...buttons].join(" ")}, the longest time with no lock and 5 spare bodies or more ${gap.longest.toFixed(1)} s (from ${gap.at} s), with the stick pushing ${session.held.seconds} s at ${JSON.stringify(session.held.at)}, the longest time that the stick pushed to an open cell or a pile and the body stayed in 0.5 cells ${session.stuck.seconds} s at ${JSON.stringify(session.stuck.at)}, the longest time with no guide and no bright button ${session.longestIdle.toFixed(1)} s, food takes ${JSON.stringify(takes)}, the held body went along the way ${final.helds} times`);
+          check("deadscreen", `seed ${seed}, run ${run}: the body is never held: never 3 s or more with the stick pushing to an open cell or a pile and the body in 0.5 cells`, session.stuck.seconds < 3, `${session.stuck.seconds} s at ${JSON.stringify(session.stuck.at)}`);
           check("deadscreen", `seed ${seed}, run ${run}: no time of 30 s or more with no lock while the colony has 5 spare bodies or more`, gap.longest < 30, `${gap.longest.toFixed(1)} s, ${final.locks} locks, ${final.stage - 1} crossings`);
           check("deadscreen", `seed ${seed}, run ${run}: the player always has a guide or a bright button`, session.longestIdle < 3, `${session.longestIdle.toFixed(1)} s`);
           check("deadscreen", `seed ${seed}, run ${run}: the page has no error`, session.errors.length === 0, session.errors.slice(0, 2).join(" | "));
@@ -392,6 +422,89 @@ const tests = {
           await browser.close();
           await server.stop();
         }
+      }
+    }
+  },
+
+  // Plan 0006, play test 5: what a person sees. The body stands in the middle of bridge 1
+  // while the carriers go across it in the two directions. 10 screenshots 1 second apart.
+  // WORKER_MOVE (cells or boids) tells how the workers move.
+  async bridge() {
+    const move = process.env.WORKER_MOVE || "cells";
+    for (const seed of SEEDS.slice(0, 1)) {
+      const server = await startServer({ helpers: 2, carriers: 30, seed });
+      const browser = await launch();
+      try {
+        const session = await open(browser);
+        await session.page.waitForFunction(() => window.colony.world.stage >= 2, null, { timeout: 180000 });
+        // The middle cell of bridge 1 on the way to pile 1.
+        const target = await session.page.evaluate(() => {
+          const { world } = window.colony;
+          const grid = world.grid;
+          const cells = [...world.locked.keys()].filter((cell) => grid.river(cell) === 1).sort((a, b) => grid.z(a) - grid.z(b));
+          return cells[Math.floor(cells.length / 2)];
+        });
+        const t0 = Date.now();
+        while (Date.now() - t0 < 60000) {
+          const look = await session.page.evaluate((cell) => {
+            const { world, guide, renderer } = window.colony;
+            const grid = world.grid;
+            const distance = Math.hypot(grid.x(cell) - world.me.x, grid.z(cell) - world.me.z);
+            const route = guide.route("pile", world.me.x, world.me.z);
+            const me = renderer.project(world.me.x, 0, world.me.z);
+            const to = distance < 2 || !route ? [grid.x(cell), grid.z(cell)] : [route.aimX, route.aimZ];
+            const aim = renderer.project(to[0], 0, to[1]);
+            return { distance, me, aim };
+          }, target);
+          if (look.distance < 0.3) break;
+          const dx = look.aim[0] - look.me[0];
+          const dy = look.aim[1] - look.me[1];
+          const length = Math.hypot(dx, dy) || 1;
+          await session.stick(dx / length, -dy / length);
+          await sleep(50);
+        }
+        await session.stick(0, 0);
+        // The carriers on bridge 1 that go to the north (to the pile) and to the south.
+        const onBridge = () =>
+          session.page.evaluate(() => {
+            const { world } = window.colony;
+            const w = world.workers;
+            const grid = world.grid;
+            let north = 0;
+            let south = 0;
+            for (let id = 0; id < world.workerEnd; id++) {
+              if (!w.alive[id] || !w.carrier[id]) continue;
+              const cell = grid.cellAt(w.x[id], w.z[id]);
+              if (cell < 0 || grid.river(cell) !== 1) continue;
+              if (w.carry[id]) south++;
+              else north++;
+            }
+            return { north, south };
+          });
+        // Wait until carriers go in the two directions: the first carriers with food come
+        // back from the pile.
+        const waited = Date.now();
+        for (;;) {
+          const count = await onBridge();
+          if ((count.north > 0 && count.south > 0) || Date.now() - waited > 40000) break;
+          await sleep(250);
+        }
+        await session.page.evaluate(() => (window.colony.renderer.scale = 2));
+        await sleep(1500);
+        const counts = [];
+        for (let i = 1; i <= 10; i++) {
+          const started = Date.now();
+          await session.page.screenshot({ path: path.join(SHOTS, `bridge-${move}-${String(i).padStart(2, "0")}.jpg`), type: "jpeg", quality: 80 });
+          counts.push(await onBridge());
+          await sleep(Math.max(0, 1000 - (Date.now() - started)));
+        }
+        await session.page.evaluate(() => (window.colony.renderer.scale = 0.5));
+        console.log(`  ${move}, seed ${seed}: the carriers on bridge 1 in each screenshot (north with no food, south with food): ${counts.map((c) => `${c.north}/${c.south}`).join(" ")}`);
+        check("bridge", `${move}: carriers on the bridge in the two directions`, counts.some((c) => c.north > 0) && counts.some((c) => c.south > 0), JSON.stringify(counts));
+        check("bridge", `${move}: the page has no error`, session.errors.length === 0, session.errors.slice(0, 2).join(" | "));
+      } finally {
+        await browser.close();
+        await server.stop();
       }
     }
   },

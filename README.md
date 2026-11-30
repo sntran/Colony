@@ -80,9 +80,9 @@ The workflow file is on the branch `main`: GitHub starts a workflow by hand only
 default branch. The game comes from the branch that you give.
 
 1. On GitHub, open "Actions", then "Play session", then "Run workflow".
-2. Set the branch that has the game (the default is `feat/0005-fair-food-and-names`), the
-   minutes (60 by default, 120 at most) and the number of helpers. The config has the
-   carriers and the spare bodies.
+2. Set the branch that has the game (the default is `feat/0006-no-body-held`), the
+   minutes (60 by default, 120 at most), the number of helpers, and how the workers move
+   (`cells` by default, or `boids`). The config has the carriers and the spare bodies.
 3. Open the summary of the job. After about one minute and a half it has two addresses:
    the game and the story. Give the address of the game to the players.
 4. At the end, the artifact of the run has the world file, the records of the bridges and
@@ -92,7 +92,7 @@ default branch. The game comes from the branch that you give.
 It also runs on a computer with Linux:
 
 ```sh
-MINUTES=30 HELPERS=2 sh scripts/play_session.sh
+MINUTES=30 HELPERS=2 WORKER_MOVE=boids sh scripts/play_session.sh
 ```
 
 ## Play
@@ -180,6 +180,18 @@ These values from the environment change the config for one run:
 | `COLONY_HELPERS` | The number of helpers. The default is 0. |
 | `COLONY_SEED` | The seed of the lands and of the rivers for a new world. |
 | `COLONY_SAVE_FILE` | The path of the save file. |
+| `COLONY_WORKER_MOVE` | How the workers move: `cells` (the default) or `boids`. |
+
+### Workers that flock (a trial)
+
+With `worker_move: :boids` in the config (or `COLONY_WORKER_MOVE=boids`), each worker is a
+boid of the library [boids](https://github.com/sntran/boids): it has a position, and it
+moves on a field of directions to its goal, with the rules of two streams in a narrow
+way. The rules of the workers stay: what a carrier does with food, with eggs and at the
+nest, what a spare body does, and when a lock uses a spare body. A lock uses the spare
+body nearest to the open cell by its position. See `lib/colony/flock.ex` and plan 0006 in
+`docs/decisions.md`. `boids_speed`, `boids_perception` and `boids_arrive` are the numbers
+of the trial.
 
 ## Save
 
@@ -222,8 +234,21 @@ mix colony.table --runs 200
 mix test
 ```
 
-The tests run the world with no browser. They show the results of plan 0005 and of plan
-0004:
+The tests run the world with no browser. They show the results of plan 0006, plan 0005
+and plan 0004. Plan 0006:
+
+1. A body on a locked cell with water on three sides, and a body in a pocket of the bank:
+   the stick pushes at the mark of the guide, and the body gets to the open cell in 10
+   seconds or less (`test/held_test.exs`: it runs `test/js/held.mjs` with Node.js).
+2. The aim of a route is not in a straight line from the body: `around()` moves the body
+   to the center of the next cell, or of its own cell.
+3. With workers that flock (`test/flock_test.exs`): no worker is in water in 10 minutes
+   with 5 helpers; the same seed gives the same positions after 1 minute; a save and a
+   load keep each worker at its position; a client has the positions of the workers; the
+   carriers go in the two directions, and no carrier with a goal stands still for 3
+   seconds.
+
+Plan 0005:
 
 1. A body whose guide shows an open cell walks across a pile: it takes no food
    (`test/food_test.exs`).
@@ -254,7 +279,7 @@ mix colony.contracts Bridge   # one model
 
 `mix test` also puts a contract between a test player and the real world as a monitor.
 Each message, each reply and each event of the world must be a step that the contract
-permits.
+permits. Two seeds of the monitor have workers that flock.
 
 ### Load test
 
@@ -265,7 +290,8 @@ mix colony.load
 The task makes a long world first: 20 crossings or more and 2,000 locked bodies. Then it
 runs 150 carriers, 200 spare bodies, 20 clients and 8 helpers for 5 minutes at 10 ticks
 each second. It prints the tick time (median, 95th and 99th percentile), the memory, and
-the bytes each second for each client. For a short run: `mix colony.load --seconds 30`.
+the bytes each second for each client. For a short run: `mix colony.load --seconds 30`. With
+workers that flock: `COLONY_WORKER_MOVE=boids mix colony.load`.
 
 ### Play test
 
@@ -285,14 +311,18 @@ node test/play/fast.mjs 20 10 2027     # 20 fast clients for 10 minutes, seed 20
 
 | Test | What it does |
 |---|---|
-| `slow` | One slow new player for 10 minutes: food only on purpose, and no long time with no lock (plan 0005, play test 1). |
+| `slow` | One slow new player for 10 minutes: food only on purpose, and no long time with no lock (plan 0005, play test 1). With `FAST=5`, 5 fast clients play at the same time (plan 0006, play tests 3 and 4). |
+| `bridge` | The body stands in the middle of bridge 1, and the page makes 10 screenshots 1 second apart (plan 0006, play test 5). |
 | `fast.mjs` | 1, 5 or 20 fast new players with no browser for 10 minutes (play test 2). |
 | `carry` | A player who wants to carry food stands on a pile (play test 3). |
 | `names` | A changed page sends a name with text; a new name and a second browser (play test 4). |
 | `longstory` | The story of a world with 35 crossings: the end view and the picture (play test 5). |
 | `deadscreen`, `bodies`, `two`, `longworld`, `shots` | The tests of plan 0004. |
 
-`SEEDS=2027,11,42` sets the seeds. The browser tests run in Chromium at 390 x 844, with
+`SEEDS=2027,11,42` sets the seeds, `DEAD_RUNS=10` the runs of `deadscreen`, and
+`WORKER_MOVE=boids` makes the workers flock. `PORT=4100 COLONY_URL=http://localhost:4100/`
+runs a test on another port, so that two tests can run at one time. The browser tests run
+in Chromium at 390 x 844, with
 real touch events: one thumb stays on the stick while the other thumb taps the button.
 
 **The new player** is the script [`test/play/newplayer.mjs`](test/play/newplayer.mjs). It
@@ -312,6 +342,7 @@ use the same script, and the code of the page for the world, the guide and the b
 | `lib/colony/support.ex` | The support rule and the open cells. |
 | `lib/colony/world.ex` | The state of the world and its step. It has no process and no clock. |
 | `lib/colony/workers.ex` | The rules of the workers. |
+| `lib/colony/flock.ex` | The workers that flock: the grid, the fields and the boids. |
 | `lib/colony/helpers.ex` | The rules of the helpers. A helper obeys the guide. |
 | `lib/colony/guide.ex` | The guide: the one target of a player. |
 | `lib/colony/table.ex` | The table of the bridges: the bodies of a bridge across each width. |

@@ -126,13 +126,18 @@ export async function open(browser, query = "", wait = true, before = null) {
 // the slow script. The session gets the longest time with no guide and no bright button,
 // and the longest time with no lock while the colony has 5 spare bodies or more and the
 // stick pushes (`session.held`: { seconds, at }, `at` is the position of the body at the
-// start of that time). A held body shows as a long such time.
+// start of that time). A held body shows as a long such time. `session.stuck` is the
+// longest time that the stick pushes to an open cell or to a pile and the body stays less
+// than 0.5 cells from a point: a held body, also with few spare bodies. When the guide
+// shows the nest, the body waits at the nest: that is not counted.
 export async function playNew(session, { limit, done, each, slow = false, seed = 1 }) {
   const script = new NewPlayer({ slow, seed });
   let idleFrom = null;
   session.longestIdle = 0;
   const held = { from: null, locks: -1, at: null };
   session.held = { seconds: 0, at: null };
+  const stuck = { from: null, x: 0, z: 0 };
+  session.stuck = { seconds: 0, at: null };
   const start = Date.now();
   let last = null;
   for (;;) {
@@ -162,6 +167,14 @@ export async function playNew(session, { limit, done, each, slow = false, seed =
       held.at = [Number(state.x.toFixed(2)), Number(state.z.toFixed(2))];
     } else if (seconds - held.from > session.held.seconds) {
       session.held = { seconds: Number((seconds - held.from).toFixed(1)), at: held.at, time: Math.round(held.from) };
+    }
+    const going = state.guide === "open" || state.guide === "pile";
+    if (!pushes || !going || stuck.from === null || Math.hypot(state.x - stuck.x, state.z - stuck.z) >= 0.5) {
+      stuck.from = seconds;
+      stuck.x = state.x;
+      stuck.z = state.z;
+    } else if (seconds - stuck.from > session.stuck.seconds) {
+      session.stuck = { seconds: Number((seconds - stuck.from).toFixed(1)), at: [Number(stuck.x.toFixed(2)), Number(stuck.z.toFixed(2))], time: Math.round(stuck.from) };
     }
     await session.stick(action.stick[0], action.stick[1]);
     if (action.tap) await session.tapLock();

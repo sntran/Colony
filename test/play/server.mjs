@@ -16,7 +16,7 @@ export async function startServer(options = {}) {
     PORT = String(options.port);
     BASE = `http://localhost:${PORT}/`;
   }
-  const save = options.save || path.join(root, "tmp/play-world.bin");
+  const save = options.save || path.join(root, `tmp/play-world-${PORT}.bin`);
   mkdirSync(path.dirname(save), { recursive: true });
   if (!options.keep) rmSync(save, { force: true });
   const env = {

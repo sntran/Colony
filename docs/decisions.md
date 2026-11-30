@@ -823,3 +823,137 @@ These are the decisions that the plan does not make. The plan is
      do this: it follows the guide.
 224. **The script that makes a long world** is `scripts/make_long_world.exs`. A `.exs` file
      in `test/` that is not a test gives a warning in `mix test`.
+
+## Plan 0006: No body is held, and workers that flock
+
+### The body goes around
+
+225. **A held body.** The stick pushes in one direction (the dot product with the first
+     push of the time is 0.9 or more) for 0.6 seconds, and the body went less than a
+     quarter of the distance of its speed in that time (0.6 cells). Then `around()` runs,
+     also when a slide moved the body, and the body goes along the way for 0.5 seconds.
+     The page counts these times (`helds`) for the tests.
+226. **`around()` tries three points:** the aim of the route, the center of the next cell
+     of the way, and the center of the cell of the body. For each point it tries the
+     direction to the point and 4 directions near it (0.3 and 0.6 radians to each side),
+     as before. The routes of `guide.js` give the center of the first cell of the way
+     (`nextX`, `nextZ`). The server does not change.
+227. **The automatic tests of a held body** run the code of the page in Node.js
+     (`test/js/held.mjs`) on small worlds that the test makes by hand: a river of 10 rows,
+     a bridge, a locked cell beside the bridge with water on three sides, and a pocket
+     between the bank and the bridge. The stick pushes at the mark of the guide, as the
+     script of the new player does. With the code of plan 0005, 29 of the 72 places do not
+     get to the open cell in 10 seconds. With the new code, all get there in 2.2 seconds
+     or less.
+
+### The tests of a held body and of the food
+
+228. **The time with no lock while the stick pushes.** The dead screen test, the slow test
+     and `crowd.mjs` count the time with no lock while the colony has 5 spare bodies or
+     more and the stick pushes. The time starts again when the stick does not push, when
+     the colony has fewer than 5 spare bodies, or at a lock. The tests write the position
+     of the body at the start of the longest such time.
+229. **The reasons of the food takes.** The server writes one line for each food take of a
+     player: `food take: tick T, player P, reason guide|stand, spare S`. The play tests
+     count the reasons in the log of the server.
+230. **The slow test with fast clients.** With `FAST=N`, the slow test also runs N fast
+     clients with no browser in the same world (play tests 3 and 4).
+
+### Small things
+
+231. **The button of a new name** is dim (opacity 0.35) after a tap, and a tap on it does
+     nothing, for the time `wait` of the reply of the server: `rename_seconds`, 2 seconds.
+232. **The strip of the story** is in a canvas of 44 pixels wide. The strip that a person
+     sees is 14 pixels wide at the right side of that canvas. A tap in the 44 pixels moves
+     the view.
+
+### The workers that flock (a trial)
+
+233. **The library.** `boids` at the commit `58fd763a8baf4974d401d3097c10afa98d5b813d`,
+     the head of `main` when the work started. It is Erlang code only, and it needs
+     Erlang/OTP 29: beam.com of the project has it. I did not need a change of the library.
+234. **The window of the grid** is from an even row R0 to 6 rows above the north bank of
+     the river that the colony builds across. R0 is 8 rows below the lowest of: the nest,
+     the piles with food that a body can walk to from the nest, and the newest old nest
+     (also when no carrier goes for an egg: thus the window changes only at a crossing).
+     R0 is 0 or more, and the window has 148 rows at the most (a position along the rows
+     is 2 bytes). The north bank, not the crossing place: the crossing place moves at
+     each lock, and the north bank does not.
+235. **A lock** sets the cost of the new locked cells to 1, and of the cells that are not
+     locked now to "blocked". Then the boids get the new grid and a new field of the
+     crossing place. The other fields stay: until the crossing, a body of the bridge is on
+     no way between two places of the land. At a crossing, the window and all the fields
+     are new.
+236. **The goal of the crossing place** is the cells where a body can stand and lock: the
+     cells beside the open cells, as the map `front` of the workers that move one cell at
+     a time. The goal of the nest, of a pile and of the old nest is the cell and the open
+     cells beside it.
+237. **The perception** of a boid is 1.5 cells (`boids_perception`), and the cells of the
+     boids world are 1.5 cells. The plan has no perception. With the default of the
+     library (10 cells), `dodge` sees boids 2.5 cells away, and on the save of seed 2027
+     the carriers brought half of the food (37, against 72 with 1.5).
+238. **A worker with no goal** (a carrier with no pile that it can walk to, a spare body
+     with no open cell): `flow` to the nest (1.0), `wander` (0.5), `separation` (2.0,
+     radius 0.45) and `walls` (1.0). The plan has no rules for such a worker.
+239. **The groups.** A carrier that goes to pile N is in the group `{pile, N}`, and the
+     others of `dodge` are `[nest]`. A carrier that goes to the nest with food or an egg
+     is in the group `nest`, and the others are all the piles and the old nest. A carrier
+     that goes to the old nest is in the group `old_nest`, with the others `[nest]`. A
+     spare body is in the group `spare`.
+240. **The order in a tick:** the boids make their step, then each carrier at its goal does
+     its work (it takes food, gives food, takes or gives an egg), then a worker whose goal
+     changed gets its new rules for the next step. The goal comes from the rules of
+     `Colony.Workers`: the nearest pile by steps on foot from the cell of the worker.
+241. **A new worker** gets a position 0.05 to 0.25 cells from the center of its cell, from
+     the seed and its number. Thus two new workers of the nest do not have one position.
+242. **A lock uses the spare body nearest to the center of the open cell** by the distance
+     of its position. The player gets the body at the position of the spare body, with the
+     step 1/500 of the messages. If that point is not on a cell where a body can be, the
+     player gets the center of the cell of the spare body.
+243. **The save** has `positions`: `{id, kind, carry, mode, x, z}` for each worker. The
+     version stays 5, and a save with no positions loads as before. A load uses the
+     positions only when the world flocks and the numbers of the workers of the save are
+     the numbers of the positions (the load test changes the numbers). A save of a flock
+     loads into a world of cells, and back.
+244. **The messages.** Section 16 has the first row R0 of the window (u32), and section 17
+     the workers that moved: id u16, x u16, z u16. z is `(z - R0 * sqrt(3) / 2 + 1) * 500`.
+     The snapshot has the positions of all the workers. The page draws a worker from the
+     place where it is on the screen to its new position, in the time of one tick.
+245. **The contracts.** `specs/Colony.tla` does not have the places of the workers: after a
+     lock, it permits each cell that a free body can get to on foot from the locked body.
+     A boid is only on cells where a body can be (the hard limit of the grid), and the grid
+     has only the land and the locked bodies of the window. Thus the cell of the position
+     of the spare body obeys the contract, and no rule of a contract changes. The monitor
+     runs two more seeds with workers that flock.
+246. **The speed.** With the rules of the plan and the largest speed of 4 cells each second,
+     the carriers brought half of the food of the workers that move one cell at a time: on
+     saves of 3 crossings with 36 carriers, 72 of 144, 72 of 144 and 66 of 108 in 60
+     seconds (seeds 2027, 11 and 42). The rule `flow` gives the wanted velocity minus the
+     velocity: a boid gets near its largest speed in about 1 second, and it is slower at
+     each turn and at each goal. A single carrier went at 2.9 cells each second on average.
+     The `separation` of radius 0.35 takes 30 % more in a crowd: with only `flow` and
+     `walls`, 108 of 144. A sweep of the largest speed (4 to 12) and of the arrival (0 to
+     3 cells): **12 cells each second and the arrival 0** (in a cell of the goal) gave 137
+     of 144, 143 of 144 and 107 of 108. The mean speed of the carriers is then 3.2 to 4.8
+     cells each second. An arrival of 3 cells gives food to a carrier 3 cells from the
+     pile, and a person sees that: I did not use it.
+247. **The numbers of the flock in the log.** Each 10 seconds, the server writes the steps,
+     the positions in water, the longest time that a carrier with a goal stood still, the
+     moves of the carriers on a bridge of one body (north and south), and the food. A
+     position is in water when its cell is not land and not a locked body. A bridge of one
+     body is a locked cell that is the only locked cell in its row of its river.
+248. **The load test** makes its long world with workers that move one cell at a time:
+     only the save of that world is used.
+249. **"The body is never held"** (section 8, item 1) is measured directly: the longest
+     time that the stick pushes while the guide shows an open cell or a pile, and the body
+     stays less than 0.5 cells from one point. The target of the dead screen test is less
+     than 3 seconds. When the guide shows the nest (rule 4), the body waits at the nest: the
+     mark is on the body, and the script pushes a little to it in each step. That is not a
+     held body, and the measure does not count it. The first runs of the measure counted it:
+     3.5 to 5 seconds at the center of the nest.
+250. **The trace of the slow test.** With `TRACE=1`, the slow test prints one line each
+     second about the slow player: the position, the cell, the target of the guide, the
+     button, the open cells, the spare bodies and the locks. It also prints the food takes
+     of the slow player from the log of the server. The script does not change.
+251. **Two play tests at one time.** A test uses the port of `PORT`, and its save file is
+     `tmp/play-world-PORT.bin`. Thus two tests can run on two ports.
