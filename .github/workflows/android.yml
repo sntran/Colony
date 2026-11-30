@@ -62,7 +62,7 @@ jobs:
         working-directory: app
         run: |
           npm ci --no-audit --no-fund
-          node prepare.mjs web --server http://10.0.2.2:4000 --play-after 12
+          node prepare.mjs web --server http://10.0.2.2:4000 --play-after 16
           npx cap add android
           node prepare.mjs native
       - name: Make the icons and the first screens

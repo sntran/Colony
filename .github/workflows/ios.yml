@@ -40,6 +40,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+      - name: Start the simulator (it starts while the app builds)
+        run: sh app/shots-ios.sh boot
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22
@@ -60,7 +62,7 @@ jobs:
         working-directory: app
         run: |
           npm ci --no-audit --no-fund
-          node prepare.mjs web --server http://localhost:4000 --play-after 12
+          node prepare.mjs web --server http://localhost:4000 --play-after 20 --scale 0.5
           npx cap add ios
           node prepare.mjs native
       - name: Make the icons and the first screens
@@ -70,9 +72,9 @@ jobs:
           xcodebuild -project app/ios/App/App.xcodeproj -scheme App -configuration Debug \
             -sdk iphonesimulator -derivedDataPath "$RUNNER_TEMP/build" CODE_SIGNING_ALLOWED=NO build | tail -n 30
       - name: Start the app on the simulator and make the screenshots
-        timeout-minutes: 15
+        timeout-minutes: 40
         run: |
-          sh app/shots-ios.sh "$RUNNER_TEMP/build/Build/Products/Debug-iphonesimulator/App.app" shots \
+          sh app/shots-ios.sh shots "$RUNNER_TEMP/build/Build/Products/Debug-iphonesimulator/App.app" shots \
             "$(cat "$RUNNER_TEMP/server.pid")"
       - name: Sign a build and send it to TestFlight
         if: ${{ github.event_name == 'workflow_dispatch' && env.HAS_KEYS == 'true' }}

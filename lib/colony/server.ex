@@ -114,7 +114,9 @@ defmodule Colony.Server do
       # The copies of the world: the folder (or nil), the time of the last copy, and the
       # time of the next copy.
       copy_dir: Keyword.get(cfg, :copy_dir),
-      last_copy: Colony.Copies.latest(Keyword.get(cfg, :copy_dir))
+      last_copy: Colony.Copies.latest(Keyword.get(cfg, :copy_dir)),
+      # The stage at the last log of a crossing. A lock between two ticks can cross.
+      logged_stage: world.stage
     }
 
     {:ok, schedule(state)}
@@ -283,9 +285,14 @@ defmodule Colony.Server do
     end
 
     # One line for each crossing: the play tests compare the ticks of the food takes with it.
-    if world.stage != state.world.stage do
-      Logger.info("crossing: tick #{world.tick}, river #{world.stage - 1}")
-    end
+    # `crossed_at` is the tick of the lock that crossed.
+    state =
+      if world.stage != state.logged_stage do
+        Logger.info("crossing: tick #{world.crossed_at || world.tick}, river #{world.stage - 1}")
+        %{state | logged_stage: world.stage}
+      else
+        state
+      end
 
     # One line for each food take of a player: the play tests count the reasons.
     for {id, reason, spare} <- Enum.reverse(events.food_takes) do

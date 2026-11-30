@@ -191,7 +191,9 @@ const tests = {
             });
             if (onPile && !state.carry && state.guide !== "pile") {
               across++;
-              if (across === 1 && seed === SEEDS[0]) await session.shot(path.join(SHOTS, "walk-across-pile.jpg"));
+              // A plain picture: session.shot stops the page for about 1.5 seconds, and the body
+              // then stands on the pile and takes food (plan 0007, 4.2).
+              if (across === 1 && seed === SEEDS[0]) await session.page.screenshot({ path: path.join(SHOTS, "walk-across-pile.jpg"), type: "jpeg", quality: 82 });
             }
             // With TRACE=1: one line each second about the slow player. It changes nothing
             // that the script does.
@@ -912,21 +914,30 @@ const tests = {
       const screen = await until((now) => now.screen !== null, 38000);
       await stopping2;
       await session.shot(path.join(SHOTS, "lost-no-answer.jpg"));
+      // "Try again" while the server is still stopped: the page loads again (the service
+      // worker has its files) and tries again: the screen comes back after 5 seconds.
+      await session.tapOn("screenTry");
+      await session.page.waitForFunction(() => window.colony && document.readyState === "complete", null, { timeout: 15000 });
+      const again = await until((now) => now.screen !== null, 15000);
       await sleep(Math.max(0, 40000 - (Date.now() - stopped)));
       server = await startServer({ helpers: 2, seed: SEEDS[0], save, keep: true });
+      // The server is back: the page connects by itself, or the person taps "Try again".
       const still = (await look()).screen !== null;
       if (still) await session.tapOn("screenTry");
-      await session.page.waitForFunction(() => window.colony && window.colony.world.ready, null, { timeout: 30000 });
-      await sleep(1500);
-      const titled = await session.page.evaluate(() => !document.getElementById("title").hidden);
+      await session.page.waitForFunction(() => window.colony && window.colony.world.ready && !document.getElementById("title").hidden, null, { timeout: 30000 });
+      await sleep(1000);
       const playText = await session.page.evaluate(() => document.getElementById("play").textContent);
-      if (titled) await session.tapOn("play");
+      await session.tapOn("play");
       await session.page.waitForFunction(() => window.colony.world.me.alive && window.colony.net.look === false, null, { timeout: 20000 });
       const back = await session.state();
-      console.log(`  40 s: the screen "${screen.look.screen}" after ${screen.seconds} s; at the start of the server the screen ${still ? "was there, and the test tapped Try again" : "was not there: the page connected by itself"}; then the title "${playText}", and the body of ${back.name} (before: ${name})`);
+      console.log(`  40 s: the screen "${screen.look.screen}" after ${screen.seconds} s; a tap on Try again with no server: the page loaded again, and the screen "${again.look.screen}" came back after ${again.seconds} s; at the start of the server the screen ${still ? "was there, and the test tapped Try again" : "was not there: the page connected by itself"}; then the title "${playText}", and the body of ${back.name} (before: ${name})`);
       check("lost", "the server stops for 40 s: the screen The game server does not answer shows", screen.seconds !== null && /does not answer/.test(screen.look.screen), `after ${screen.seconds} s`);
-      check("lost", "Try again brings the same person back into the game", back.name === name, `${back.name}`);
-      check("lost", "the page has no error", session.errors.length === 0, session.errors.slice(0, 2).join(" | "));
+      check("lost", "Try again loads the page again and tries again", again.seconds !== null, `the screen after ${again.seconds} s`);
+      check("lost", "after the server is back, the same person plays again", back.name === name && playText.includes(name), `${playText}, ${back.name}`);
+      // The browser writes an error for each refused connection while the server is
+      // stopped: that is the test. Other errors count.
+      const errors = session.errors.filter((text) => !/WebSocket connection to .* failed/.test(text));
+      check("lost", "the page has no error", errors.length === 0, errors.slice(0, 2).join(" | "));
     } finally {
       await browser.close();
       await server.stop();
@@ -953,11 +964,19 @@ const tests = {
       const shown = await page.waitForFunction(() => !document.getElementById("screen").hidden, null, { timeout: 15000 }).then(() => true, () => false);
       const text = shown ? await page.evaluate(() => document.getElementById("screenText").textContent) : null;
       if (shown) await page.screenshot({ path: path.join(SHOTS, "offline-start.jpg"), type: "jpeg", quality: 82 });
+      console.log(`  with no network: ${shown ? `the screen "${text}"` : "no screen"}`);
       await context.setOffline(false);
-      const still = await page.evaluate(() => !document.getElementById("screen").hidden);
-      if (still) await page.click("#screenTry");
+      // The screen can go by itself: the socket connects again each second. The test taps
+      // the middle of "Try again" at once, as a person does.
+      const box = await page.evaluate(() => {
+        if (document.getElementById("screen").hidden) return null;
+        const rect = document.getElementById("screenTry").getBoundingClientRect();
+        return [rect.left + rect.width / 2, rect.top + rect.height / 2];
+      });
+      const still = box !== null;
+      if (still) await page.touchscreen.tap(box[0], box[1]);
       await page.waitForFunction(() => window.colony && window.colony.world.ready && !document.getElementById("title").hidden, null, { timeout: 30000 });
-      await page.click("#play");
+      await page.click("#play", { timeout: 10000 });
       const played = await page.waitForFunction(() => window.colony.world.me.alive && window.colony.net.look === false, null, { timeout: 20000 }).then(() => true, () => false);
       console.log(`  with no network: the page ${shown ? `shows "${text}"` : "shows no screen"}; with the network: ${still ? "the test tapped Try again" : "the screen went by itself"}; the game ${played ? "started" : "did not start"}`);
       check("offline", "no network at the start: the page shows the screen of the connection with Try again", shown && /network|answer/.test(text), `${text}`);

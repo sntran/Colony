@@ -1129,3 +1129,29 @@ These are the decisions that the plan does not make. The plan is
      `loading`: the key help and the controls do not show until the code of the page runs.
      The first build of the app showed the key help (W A S D) on the phone while it
      loaded.
+287. **The arrow at a crossing.** The camera shows the full bridge for `crossing_seconds`
+     (3 seconds; it was 2.5 seconds in the code before). In that time, the page did not
+     show the arrow, and the target was often not on the screen. The dead screen test then
+     had 3.1 seconds with no guide and no bright button (seed 42; the target of plan 0006
+     is less than 3 seconds). Now the arrow shows also while the camera shows the bridge:
+     0.4 seconds. This also closes fault 2 of plan 0007: "the mark and the arrow do not
+     show".
+288. **The cause of a "stand" take with no crossing near it.** In the slow test, the first
+     time that the body is on a pile with no food, the test made a picture
+     (`walk-across-pile.jpg`) with `session.shot`. That stops the time of the page for
+     about 1.5 seconds: the page sends no move, and the body stands on the pile. The server
+     then gives food with the reason "stand" (seed 2027, tick 241: the trace has no line
+     from 22.0 to 25.8 seconds). The test now makes a plain picture, with no stop. The
+     plan 0006 runs made the same picture in seed 2027 only.
+289. **The log of the crossings.** A crossing comes from a lock message, between two ticks.
+     The server writes the line `crossing: tick T, river K` at the next tick, with the tick
+     of the lock (`crossed_at`).
+290. **The test builds of the apps draw fewer pixels.** The simulator of iOS on the runner
+     of GitHub has no graphics card: in the first runs, the start of the app took 4.5
+     minutes and one screenshot 6 minutes. `SCALE` in `priv/static/js/config.js` (0: the
+     page selects it) is 0.5 in the iOS test build, as `?scale=0.5` in the address. The
+     simulator starts at the start of the job, while the app builds.
+291. **No network on the Android emulator.** With Wi-Fi and data off, the emulator kept the
+     connection to the machine (10.0.2.2) open, and the messages came: the page correctly
+     showed no screen. The script now also turns on airplane mode, and a rule of the
+     firewall of the emulator (with `adb root`) refuses the connection to the server.

@@ -14,7 +14,7 @@ import { PLAYER_CAMERA } from "./view.js";
 import { mySecret, colorOf, cssColor, HELPER_COLOR } from "./names.js";
 import { SIGNS, putSigns, sign } from "./signs.js";
 import { Shell, lastName, keepName, forgetLocal, inApp } from "./shell.js";
-import { PLAY_AFTER } from "./config.js";
+import { PLAY_AFTER, SCALE } from "./config.js";
 
 const params = new URLSearchParams(location.search);
 // "?story=1" shows the story with no body in the world. "?demo=1" shows the story one
@@ -26,7 +26,7 @@ const onlyLook = storyPage || demoPage;
 let look = true;
 const showStats = params.get("stats") === "1";
 // "?scale=1" sets the number of canvas pixels for each page pixel and stops the automatic change.
-const fixedScale = parseFloat(params.get("scale")) || 0;
+const fixedScale = parseFloat(params.get("scale")) || SCALE || 0;
 
 const $ = (id) => document.getElementById(id);
 const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
@@ -721,8 +721,10 @@ function standing(now) {
 // What the arrow shows now: { goal, x, y, dx, dy } on the page, or null. A test reads it.
 let arrow = null;
 
+// The arrow also shows while the camera shows the bridge of a crossing: the person always
+// sees where to go next (plan 0007).
 function moveArrow() {
-  arrow = showing || story.running || !me.alive || world.time < me.arrive ? null : guide.arrow(me, player.current, (x, y, z) => renderer.project(x, y, z), canvas.clientWidth, canvas.clientHeight);
+  arrow = story.running || !me.alive || world.time < me.arrive ? null : guide.arrow(me, player.current, (x, y, z) => renderer.project(x, y, z), canvas.clientWidth, canvas.clientHeight);
   const element = $("arrow");
   element.hidden = !arrow;
   if (arrow) {
