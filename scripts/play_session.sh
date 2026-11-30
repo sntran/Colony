@@ -168,6 +168,16 @@ fi
 } >> "$summary"
 echo "play session: https://$host/ for $MINUTES minutes, $HELPERS helpers, workers: $WORKER_MOVE"
 
+# One player joins through the address of the tunnel for 60 seconds: the world must tick
+# for that player. A failure does not stop the session.
+if join=$(mix colony.join "https://$host/" 60 2>&1 | grep '^join: '); then
+    echo "play session: $join"
+    { echo; echo "- A test player joined through the address: ${join#join: }"; } >> "$summary"
+else
+    echo "play session: the test player could not join through https://$host/" >&2
+    { echo; echo "- A test player could not join through the address."; } >> "$summary"
+fi
+
 # Wait for the end of the session, or for the end of the server or of the tunnel.
 end=$(( $(date +%s) + MINUTES * 60 ))
 while [ "$(date +%s)" -lt "$end" ]; do

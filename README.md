@@ -88,6 +88,9 @@ default branch. The game comes from the branch that you give.
 4. At the end, the artifact of the run has the world file, the records of the bridges and
    the story as JSON, and the log of the server.
 
+After the tunnel answers, a test player joins through the address for 60 seconds
+(`mix colony.join`), and the summary tells the ticks that it got.
+
 [`scripts/play_session.sh`](scripts/play_session.sh) is the part that runs on the runner.
 It also runs on a computer with Linux:
 
@@ -350,7 +353,7 @@ use the same script, and the code of the page for the world, the guide and the b
 | `lib/colony/store.ex` | The save file. |
 | `lib/colony/server.ex` | The process that moves the world 10 times each second. |
 | `lib/colony_web/` | The Phoenix endpoint, the channel and the plug that sends the page. |
-| `lib/mix/tasks/` | `mix colony.reset`, `mix colony.records`, `mix colony.load`, `mix colony.table` and `mix colony.contracts`. |
+| `lib/mix/tasks/` | `mix colony.reset`, `mix colony.records`, `mix colony.load`, `mix colony.table`, `mix colony.contracts` and `mix colony.join` (one test player joins a world at an address). |
 | `specs/` | The contracts of the world in TLA+, and their models. |
 | `priv/static/` | The page: one HTML file and JavaScript modules. It has no build step. |
 | `priv/static/js/state.js` | The world as the page knows it, from the messages. |
