@@ -347,10 +347,16 @@ $("me").addEventListener("pointerup", () => {
 });
 $("panelClose").addEventListener("pointerup", () => openPanel(false));
 // The server makes the new name and gives it to all my bodies. A person gets one new name
-// each 2 seconds at the most.
+// each 2 seconds at the most: for that time the button is dim, and a tap does nothing.
+let renameTimer = null;
 $("panelNew").addEventListener("pointerup", async () => {
+  const button = $("panelNew");
+  if (button.classList.contains("wait")) return;
+  button.classList.add("wait");
   const reply = await net.rename();
   if (reply && reply.name) world.setMyName(reply.name);
+  clearTimeout(renameTimer);
+  renameTimer = setTimeout(() => button.classList.remove("wait"), reply && reply.wait ? reply.wait * 1000 : 0);
   showName();
   fillPanel();
 });
@@ -813,19 +819,22 @@ function drawStrip() {
   const top = 64;
   const bottom = Math.max(top + 60, story.listTop() - 10);
   const scale = Math.min(2, window.devicePixelRatio || 1);
+  // The strip is thin, but a finger can touch it in an area of 44 pixels: the strip is at
+  // the right side of that area.
+  const area = 44;
   const width = 14;
   const height = bottom - top;
   strip.style.top = `${top}px`;
   strip.style.height = `${height}px`;
-  if (strip.width !== Math.round((width + 6) * scale) || strip.height !== Math.round(height * scale)) {
-    strip.width = Math.round((width + 6) * scale);
+  if (strip.width !== Math.round(area * scale) || strip.height !== Math.round(height * scale)) {
+    strip.width = Math.round(area * scale);
     strip.height = Math.round(height * scale);
   }
   const g = strip.getContext("2d");
   g.setTransform(scale, 0, 0, scale, 0, 0);
-  g.clearRect(0, 0, width + 6, height);
-  const area = story.viewArea();
-  story.drawStrip(g, 3, 0, width, height, [area.top, area.bottom]);
+  g.clearRect(0, 0, area, height);
+  const shown = story.viewArea();
+  story.drawStrip(g, area - width - 3, 0, width, height, [shown.top, shown.bottom]);
 }
 let stripFinger = null;
 const stripTo = (event) => {

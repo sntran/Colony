@@ -9,7 +9,8 @@ let PORT = process.env.PORT || "4000";
 export let BASE = `http://localhost:${PORT}/`;
 
 // options: { carriers, spare, helpers, seed, save, keep, port, env }. `save` is the path
-// of the save file. With `keep`, the server loads the save file that is there.
+// of the save file. With `keep`, the server loads the save file that is there. The
+// environment variable WORKER_MOVE (cells or boids) sets how the workers move.
 export async function startServer(options = {}) {
   if (options.port) {
     PORT = String(options.port);
@@ -23,6 +24,7 @@ export async function startServer(options = {}) {
     PORT,
     ...(options.carriers !== undefined ? { COLONY_CARRIERS: String(options.carriers) } : {}),
     ...(options.spare !== undefined ? { COLONY_SPARE: String(options.spare) } : {}),
+    ...(process.env.WORKER_MOVE ? { COLONY_WORKER_MOVE: process.env.WORKER_MOVE } : {}),
     ...(options.env || {}),
     COLONY_HELPERS: String(options.helpers ?? 0),
     COLONY_SEED: String(options.seed ?? process.env.COLONY_SEED ?? 2027),
@@ -49,7 +51,6 @@ export async function startServer(options = {}) {
         } catch (_) {
           // The process is not there.
         }
-        // The VM can be in a process group of its own.
         // The VM can be in a process group of its own. Stop the process that has the port:
         // only the server of this test. Other tests can run at the same time.
         spawnSync("fuser", ["-k", `-${name.slice(3)}`, `${PORT}/tcp`]);

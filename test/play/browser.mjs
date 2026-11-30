@@ -98,6 +98,7 @@ export async function open(browser, query = "", wait = true, before = null) {
         piles: [...world.piles.values()].map((pile) => ({ id: pile.id, units: pile.units, far: pile.far, cell: pile.cell })),
         cell: world.grid.cellAt(world.me.x, world.me.z),
         guide: player.current ? player.current.kind : null,
+        helds: player.helds,
         person: world.person,
       };
     });
@@ -122,11 +123,16 @@ export async function open(browser, query = "", wait = true, before = null) {
 
 // Plays with the script of the new player until `done(state, seconds)` is true or the
 // time is at its end. `each(state, seconds)` gets each state. With `slow`, the script is
-// the slow script. The result has the longest time with no guide and no bright button.
+// the slow script. The session gets the longest time with no guide and no bright button,
+// and the longest time with no lock while the colony has 5 spare bodies or more and the
+// stick pushes (`session.held`: { seconds, at }, `at` is the position of the body at the
+// start of that time). A held body shows as a long such time.
 export async function playNew(session, { limit, done, each, slow = false, seed = 1 }) {
   const script = new NewPlayer({ slow, seed });
   let idleFrom = null;
   session.longestIdle = 0;
+  const held = { from: null, locks: -1, at: null };
+  session.held = { seconds: 0, at: null };
   const start = Date.now();
   let last = null;
   for (;;) {
@@ -149,6 +155,14 @@ export async function playNew(session, { limit, done, each, slow = false, seed =
       idleFrom = null;
     }
     const action = script.step(state.view, moved, now);
+    const pushes = Math.hypot(action.stick[0], action.stick[1]) > 0.01;
+    if (!pushes || state.spare < 5 || state.locks !== held.locks || held.from === null) {
+      held.from = seconds;
+      held.locks = state.locks;
+      held.at = [Number(state.x.toFixed(2)), Number(state.z.toFixed(2))];
+    } else if (seconds - held.from > session.held.seconds) {
+      session.held = { seconds: Number((seconds - held.from).toFixed(1)), at: held.at, time: Math.round(held.from) };
+    }
     await session.stick(action.stick[0], action.stick[1]);
     if (action.tap) await session.tapLock();
     const wait = 100 - (Date.now() - now);

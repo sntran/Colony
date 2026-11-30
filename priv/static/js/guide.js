@@ -124,7 +124,8 @@ export class Guide {
     return route;
   }
 
-  // A route along the cells of a path to a target cell: { cell, x, z, aimX, aimZ, steps }.
+  // A route along the cells of a path to a target cell: { cell, x, z, aimX, aimZ, nextX,
+  // nextZ, steps }.
   // `aim` is the point to walk to now: the farthest point of the path that a straight
   // line gets to.
   along(x, z, path, target) {
@@ -141,7 +142,9 @@ export class Guide {
       aimX = grid.x(target);
       aimZ = grid.z(target);
     }
-    return { cell: target, x: grid.x(target), z: grid.z(target), aimX, aimZ, steps: path.length };
+    // `next` is the center of the first cell of the path: a neighbor of the cell of the body.
+    const first = path.length > 0 ? path[0] : target;
+    return { cell: target, x: grid.x(target), z: grid.z(target), aimX, aimZ, nextX: grid.x(first), nextZ: grid.z(first), steps: path.length };
   }
 
   // The number of steps on foot from each cell to the nearest place of a goal, or -1.
@@ -186,9 +189,10 @@ export class Guide {
     return field;
   }
 
-  // The way to a goal from a point. Returns { cell, x, z, aimX, aimZ, steps } or null if
-  // there is no way. `cell` is the place of the goal. `aim` is the point to walk to now:
-  // the farthest point of the way that a straight line gets to.
+  // The way to a goal from a point. Returns { cell, x, z, aimX, aimZ, nextX, nextZ, steps }
+  // or null if there is no way. `cell` is the place of the goal. `aim` is the point to walk
+  // to now: the farthest point of the way that a straight line gets to. `next` is the
+  // center of the first cell of the way after the cell of the body.
   route(kind, x, z) {
     const world = this.world;
     const grid = world.grid;
@@ -200,6 +204,7 @@ export class Guide {
     let aimZ = grid.z(cell);
     let looked = 0;
     let clear = true;
+    let first = cell;
     while (field.steps[cell] > 0) {
       let next = -1;
       for (let direction = 0; direction < 6 && next < 0; direction++) {
@@ -207,6 +212,7 @@ export class Guide {
         if (other >= 0 && field.steps[other] === field.steps[cell] - 1) next = other;
       }
       cell = next;
+      if (looked === 0) first = cell;
       if (clear && looked < LOOK_STEPS) {
         looked++;
         if (this.clear(x, z, grid.x(cell), grid.z(cell))) {
@@ -223,7 +229,7 @@ export class Guide {
       aimX = grid.x(end);
       aimZ = grid.z(end);
     }
-    return { cell: end, x: grid.x(end), z: grid.z(end), aimX, aimZ, steps: total };
+    return { cell: end, x: grid.x(end), z: grid.z(end), aimX, aimZ, nextX: grid.x(first), nextZ: grid.z(first), steps: total };
   }
 
   // True if a body can walk in a straight line from a point to a point.

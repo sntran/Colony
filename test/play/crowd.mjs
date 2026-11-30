@@ -50,6 +50,10 @@ export class Client {
     // body took while its guide did not show the pile.
     this.movedAt = 0;
     this.onUnwanted = null;
+    // The longest time with no lock while the colony has 5 spare bodies or more and the
+    // stick pushes, and the position of the body at its start.
+    this.held = { from: null, locks: -1, at: null };
+    this.longestHeld = { seconds: 0, at: null };
     this.socket = new Socket(`${BASE}/socket`, { transport: WebSocket });
     this.socket.connect();
     const secret = Array.from({ length: 24 }, () => "abcdefghijklmnopqrstuvwxyz0123456789"[Math.floor(Math.random() * 36)]).join("");
@@ -132,6 +136,15 @@ export class Client {
     }
     const action = this.script.step(view, moved, now);
     this.stick = action.stick;
+    const held = this.held;
+    const pushes = Math.hypot(action.stick[0], action.stick[1]) > 0.01;
+    if (!pushes || world.spare < 5 || player.locks !== held.locks || held.from === null) {
+      held.from = now;
+      held.locks = player.locks;
+      held.at = [Number(me.x.toFixed(2)), Number(me.z.toFixed(2))];
+    } else if ((now - held.from) / 1000 > this.longestHeld.seconds) {
+      this.longestHeld = { seconds: Number(((now - held.from) / 1000).toFixed(1)), at: held.at };
+    }
     if (action.tap) player.lock(now, () => performance.now());
   }
 
@@ -218,9 +231,11 @@ export async function run(count, minutes, log = console.log, options = {}) {
     longestIdle: Number(client.longestIdle.toFixed(1)),
     corrections: client.player.corrections,
     unwanted: client.unwanted,
+    held: client.longestHeld,
+    helds: client.player.helds,
   }));
   const world = clients[0].world;
-  const result = { clients: count, stage: world.stage, crossed: world.stage - 1, seconds, firstFood, crossings, players, noLock: players.filter((entry) => entry.locks === 0).length, noTrip: players.filter((entry) => entry.trips === 0).length, longestIdle: Math.max(...players.map((entry) => entry.longestIdle)), longestNoLock: Number(gap.longest.toFixed(1)), noLockAt: gap.at, unwanted: players.reduce((sum, entry) => sum + entry.unwanted, 0) };
+  const result = { clients: count, stage: world.stage, crossed: world.stage - 1, seconds, firstFood, crossings, players, noLock: players.filter((entry) => entry.locks === 0).length, noTrip: players.filter((entry) => entry.trips === 0).length, longestIdle: Math.max(...players.map((entry) => entry.longestIdle)), longestNoLock: Number(gap.longest.toFixed(1)), noLockAt: gap.at, unwanted: players.reduce((sum, entry) => sum + entry.unwanted, 0), longestHeld: players.reduce((best, entry) => (entry.held.seconds > best.seconds ? entry.held : best), { seconds: 0, at: null }) };
   for (const client of clients) client.close();
   return result;
 }

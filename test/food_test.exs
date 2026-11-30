@@ -76,9 +76,11 @@ defmodule Colony.FoodTest do
     assert stood.piles[1].units == pile.units
     assert {1, _since} = stood.players[id].stand
 
-    # One tick more: 1 second. The body takes food.
-    stood = Sim.run(stood, 1)
+    # One tick more: 1 second. The body takes food. The server writes the reason: stand.
+    spare = World.spare(stood)
+    {stood, events} = World.tick(stood)
     assert stood.players[id].carry == %{pile: 1, units: 10}
+    assert events.food_takes == [{id, :stand, spare}]
     assert stood.piles[1].units == pile.units - 10
 
     # 0.9 seconds, a step away from the pile, and back: the time starts again.
@@ -98,18 +100,30 @@ defmodule Colony.FoodTest do
     assert World.spare(world) == 0
     assert {:pile, 1, cell} = Guide.target(world, world.players[id])
 
-    # The body walks to the pile. It takes food in the tick when it touches the pile.
+    # The body walks to a cell beside the pile, then to the pile, one small step each tick.
+    # It takes food in the tick when it touches the pile. The server writes the reason: guide.
     path = Sim.path(world, world.players[id].cell, cell)
+    world = Sim.walk(world, id, Enum.at(path, -2))
+    {px, pz} = Grid.center(world.grid, cell)
 
-    {world, ticks} =
-      Enum.reduce_while(path, {world, nil}, fn step, {world, _} ->
-        world = Sim.walk(world, id, step)
-        if world.players[id].carry, do: {:halt, {world, step}}, else: {:cont, {world, nil}}
+    {world, takes} =
+      Enum.reduce_while(1..20, {world, []}, fn _, {world, takes} ->
+        player = world.players[id]
+        dx = px - player.x
+        dz = pz - player.z
+        part = min(1.0, world.p.step / max(:math.sqrt(dx * dx + dz * dz), 0.001))
+        world = World.move(world, id, player.x + dx * part, player.z + dz * part, 0.0)
+        {world, events} = World.tick(world)
+        takes = takes ++ events.food_takes
+        if world.players[id].carry, do: {:halt, {world, takes}}, else: {:cont, {world, takes}}
       end)
 
-    assert ticks != nil
     assert world.players[id].carry == %{pile: 1, units: 10}
     assert world.players[id].stand == nil
+    assert [{^id, :guide, 0}] = takes
+    # The body touched the pile: it is not at the center yet.
+    {x, z} = {world.players[id].x, world.players[id].z}
+    assert (x - px) ** 2 + (z - pz) ** 2 > 0.01
   end
 
   test "a helper whose guide shows an open cell takes no food, also when it stands on a pile" do

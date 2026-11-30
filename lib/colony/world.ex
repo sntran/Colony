@@ -123,7 +123,10 @@ defmodule Colony.World do
     food: false,
     nest: false,
     # The grid got more rivers: the number of the first new river, or false.
-    grid: false
+    grid: false,
+    # The food takes of the players: {player id, reason, spare bodies}. The reason is
+    # :guide (the guide shows the pile) or :stand (the body stood on the pile).
+    food_takes: []
   }
 
   # A player can keep this many cells of movement for later. It absorbs late messages.
@@ -1339,7 +1342,7 @@ defmodule Colony.World do
         if player.stand, do: put_player(world, id, %{player | stand: nil}), else: world
 
       guide_shows_pile?(world, player, pile.id) ->
-        take_pile_food(world, id, player, pile)
+        take_pile_food(world, id, player, pile, :guide)
 
       player.helper != nil ->
         world
@@ -1352,7 +1355,7 @@ defmodule Colony.World do
           end
 
         if world.tick - since >= world.p.stand_ticks,
-          do: take_pile_food(world, id, player, pile),
+          do: take_pile_food(world, id, player, pile, :stand),
           else: put_player(world, id, %{player | stand: {pile.id, since}})
     end
   end
@@ -1367,9 +1370,12 @@ defmodule Colony.World do
     end
   end
 
-  defp take_pile_food(world, id, player, pile) do
+  defp take_pile_food(world, id, player, pile, reason) do
     {world, units} = take_food(world, pile.id, world.p.player_food)
-    put_player(world, id, %{player | carry: %{pile: pile.id, units: units}, stand: nil})
+
+    world
+    |> put_player(id, %{player | carry: %{pile: pile.id, units: units}, stand: nil})
+    |> event(:food_takes, {id, reason, spare(world)})
   end
 
   defp guide_shows_pile?(world, player, pile_id) do

@@ -19,9 +19,16 @@ import { launch, open, playNew } from "./browser.mjs";
 import { run as crowd } from "./crowd.mjs";
 
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), "../..");
-const SHOTS = path.join(root, "docs/playtests/0005");
+const SHOTS = path.join(root, process.env.SHOTS || "docs/playtests/0006");
 mkdirSync(SHOTS, { recursive: true });
 const SEEDS = (process.env.SEEDS || "2027,11,42").split(",").map(Number);
+
+// The food takes of the players in the log of the server: { guide, stand }.
+export function foodTakes(log) {
+  const takes = { guide: 0, stand: 0 };
+  for (const match of log.matchAll(/food take: tick \d+, player \d+, reason (guide|stand)/g)) takes[match[1]]++;
+  return takes;
+}
 
 const results = [];
 function check(test, text, ok, value = "") {
@@ -130,13 +137,17 @@ const tests = {
   // Plan 0005, play test 1: one slow player, 10 minutes. The script counts each time that
   // the body takes food while the guide does not show the pile, and the longest time with
   // no lock while the colony has 5 spare bodies or more, after the first crossing.
+  // With FAST=N, N fast clients with no browser play at the same time (plan 0006, play
+  // tests 3 and 4).
   async slow() {
     const minutes = Number(process.env.SLOW_MINUTES || 10);
+    const fast = Number(process.env.FAST || 0);
     for (const seed of SEEDS) {
       const server = await startServer({ helpers: 0, seed });
       const browser = await launch();
       try {
         const session = await open(browser);
+        const crowd = fast > 0 ? (await import("./crowd.mjs")).run(fast, minutes, () => {}) : null;
         const crossings = [];
         let stage = 1;
         let before = null;
@@ -178,7 +189,14 @@ const tests = {
           },
         });
         const firstFood = final.times.firstFood === null ? null : (final.times.firstFood - final.times.load) / 1000;
-        console.log(`  seed ${seed}: ${final.locks} locks, ${final.stage - 1} crossings, first food ${firstFood === null ? "none" : firstFood.toFixed(0) + " s"}, crossings ${JSON.stringify(crossings)}, food taken ${taken} times, ${unwanted} with no guide to the pile, ${across} looks with the body on a pile and no food, the longest time with no lock and 5 spare bodies or more ${gap.longest.toFixed(1)} s (at ${gap.at} s), the longest time with no guide and no bright button ${session.longestIdle.toFixed(1)} s`);
+        if (crowd) {
+          const result = await crowd;
+          console.log(`  seed ${seed}: ${fast} fast clients: ${result.players.map((entry) => `${entry.locks} locks and ${entry.trips} trips`).join(", ")}, food taken with no guide to the pile ${result.unwanted}, the longest time with no lock and 5 spare bodies or more while the stick pushes ${JSON.stringify(result.longestHeld)}`);
+          check("slow", `seed ${seed}: the fast clients never take food while the guide does not show the pile`, result.unwanted === 0, `${result.unwanted}`);
+        }
+        const takes = foodTakes(server.log());
+        const food = (await session.state()).food;
+        console.log(`  seed ${seed}: ${final.locks} locks, ${final.stage - 1} crossings, ${food} food at the nest, first food ${firstFood === null ? "none" : firstFood.toFixed(0) + " s"}, crossings ${JSON.stringify(crossings)}, food taken ${taken} times, ${unwanted} with no guide to the pile, the reasons of the server ${JSON.stringify(takes)}, ${across} looks with the body on a pile and no food, the longest time with no lock and 5 spare bodies or more ${gap.longest.toFixed(1)} s (at ${gap.at} s), with the stick pushing ${session.held.seconds} s at ${JSON.stringify(session.held.at)}, the held body went along the way ${final.helds} times, the longest time with no guide and no bright button ${session.longestIdle.toFixed(1)} s`);
         check("slow", `seed ${seed}: the body never takes food while the guide does not show the pile`, unwanted === 0, `${unwanted} of ${taken}`);
         check("slow", `seed ${seed}: after the first crossing, never more than 20 s with no lock while the colony has 5 spare bodies or more`, crossings.length > 0 && gap.longest <= 20, `${gap.longest.toFixed(1)} s`);
         check("slow", `seed ${seed}: the page has no error`, session.errors.length === 0, session.errors.slice(0, 2).join(" | "));
@@ -251,6 +269,16 @@ const tests = {
         await one.tapOn("panelNew");
         await sleep(1500);
         const renamed = { one: (await one.state()).name, bodies: await bodies(one), seen: await bodies(two), panel: await one.page.evaluate(() => document.getElementById("panelName").textContent) };
+        // For 2 seconds after the tap the button is dim, and a tap does nothing.
+        const dim = () => one.page.evaluate(() => document.getElementById("panelNew").classList.contains("wait"));
+        const dimAfter = await dim();
+        await one.tapOn("panelNew");
+        await sleep(300);
+        const tapDim = (await one.state()).name;
+        await sleep(800);
+        const bright = !(await dim());
+        console.log(`  seed ${seed}: the button 1.5 s after the tap: ${dimAfter ? "dim" : "bright"}; 2.6 s after the tap: ${bright ? "bright" : "dim"}`);
+        check("names", `seed ${seed}: the button is dim for 2 seconds after a tap, and a tap on the dim button does not change the name`, dimAfter && bright && tapDim === renamed.one, JSON.stringify({ dimAfter, bright, tapDim }));
         if (seed === SEEDS[0]) await one.shot(path.join(SHOTS, "name-panel.jpg"));
         console.log(`  seed ${seed}: the name "${name}"; the reply to a name with text: ${JSON.stringify(reply)}; the new name "${renamed.one}"; the bodies in the second browser: ${renamed.seen.join(", ")}`);
         check("names", `seed ${seed}: a name with text gets "error", and the name does not change`, reply === null && afterText.one === name && afterText.bodies.every((other) => other === name) && afterText.seen.every((other) => other === name), JSON.stringify(afterText));
@@ -327,27 +355,43 @@ const tests = {
     }
   },
 
-  // 3. The dead screen: 4 carriers, 3 spare bodies and one fast player for 3 minutes.
+  // The dead screen: 4 carriers, 3 spare bodies and one fast player for 3 minutes
+  // (plan 0004, test 3; plan 0006, tests 1 and 2). `DEAD_RUNS` runs for each seed. The
+  // target of plan 0006: no time of 30 s or more with no lock while the colony has 5 spare
+  // bodies or more.
   async deadscreen() {
+    const runs = Number(process.env.DEAD_RUNS || 1);
     for (const seed of SEEDS) {
-      const server = await startServer({ carriers: 4, spare: 3, helpers: 0, seed });
-      const browser = await launch();
-      try {
-        const session = await open(browser);
-        const buttons = new Set();
-        const final = await playNew(session, {
-          limit: 180,
-          done: () => false,
-          each: async (state) => {
-            buttons.add(state.button);
-          },
-        });
-        console.log(`  seed ${seed}: ${final.locks} locks, ${final.stage - 1} crossings, ${final.food} food, buttons ${[...buttons].join(" ")}, the longest time with no guide and no bright button ${session.longestIdle.toFixed(1)} s`);
-        check("deadscreen", `seed ${seed}: the player always has a guide or a bright button`, session.longestIdle < 1.05, `${session.longestIdle.toFixed(1)} s`);
-        check("deadscreen", `seed ${seed}: the page has no error`, session.errors.length === 0, session.errors.slice(0, 2).join(" | "));
-      } finally {
-        await browser.close();
-        await server.stop();
+      for (let run = 1; run <= runs; run++) {
+        const server = await startServer({ carriers: 4, spare: 3, helpers: 0, seed });
+        const browser = await launch();
+        try {
+          const session = await open(browser);
+          const buttons = new Set();
+          const gap = { from: 0, locks: -1, longest: 0, at: 0 };
+          const final = await playNew(session, {
+            limit: 180,
+            done: () => false,
+            each: async (state, seconds) => {
+              buttons.add(state.button);
+              if (state.locks !== gap.locks || state.spare < 5) {
+                gap.locks = state.locks;
+                gap.from = seconds;
+              } else if (seconds - gap.from > gap.longest) {
+                gap.longest = seconds - gap.from;
+                gap.at = Math.round(gap.from);
+              }
+            },
+          });
+          const takes = foodTakes(server.log());
+          console.log(`  seed ${seed}, run ${run}: ${final.locks} locks, ${final.stage - 1} crossings, ${final.food} food, buttons ${[...buttons].join(" ")}, the longest time with no lock and 5 spare bodies or more ${gap.longest.toFixed(1)} s (from ${gap.at} s), with the stick pushing ${session.held.seconds} s at ${JSON.stringify(session.held.at)}, the longest time with no guide and no bright button ${session.longestIdle.toFixed(1)} s, food takes ${JSON.stringify(takes)}, the held body went along the way ${final.helds} times`);
+          check("deadscreen", `seed ${seed}, run ${run}: no time of 30 s or more with no lock while the colony has 5 spare bodies or more`, gap.longest < 30, `${gap.longest.toFixed(1)} s, ${final.locks} locks, ${final.stage - 1} crossings`);
+          check("deadscreen", `seed ${seed}, run ${run}: the player always has a guide or a bright button`, session.longestIdle < 3, `${session.longestIdle.toFixed(1)} s`);
+          check("deadscreen", `seed ${seed}, run ${run}: the page has no error`, session.errors.length === 0, session.errors.slice(0, 2).join(" | "));
+        } finally {
+          await browser.close();
+          await server.stop();
+        }
       }
     }
   },

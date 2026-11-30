@@ -244,6 +244,11 @@ defmodule Colony.Server do
       send(pid, {:you, message})
     end
 
+    # One line for each food take of a player: the play tests count the reasons.
+    for {id, reason, spare} <- Enum.reverse(events.food_takes) do
+      Logger.info("food take: tick #{world.tick}, player #{id}, reason #{reason}, spare #{spare}")
+    end
+
     if state.clients != %{} do
       ColonyWeb.Endpoint.broadcast(@topic, "t", {:binary, Protocol.tick(world, events)})
 

@@ -33,7 +33,8 @@
   #panel .row { display: flex; align-items: center; gap: 10px; }
   #panelSwatch { width: 22px; height: 22px; border-radius: 50%; flex: none; box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.5); }
   #panelName { font-size: 17px; white-space: nowrap; }
-  #panelNew { margin-left: auto; background: rgba(255, 255, 255, 0.14); }
+  #panelNew { margin-left: auto; background: rgba(255, 255, 255, 0.14); transition: opacity 0.2s; }
+  #panelNew.wait { opacity: 0.35; }
   #panel .numbers { gap: 16px; font-weight: 600; font-size: 16px; font-variant-numeric: tabular-nums; }
   #panel .numbers span { display: flex; align-items: center; gap: 5px; }
   #panelClose { position: absolute; right: -10px; top: -10px; width: 30px; height: 30px; padding: 3px; border-radius: 50%; background: rgba(20, 28, 24, 0.9); }
@@ -143,7 +144,7 @@
   #storyCount .sign { width: 20px; height: 20px; }
   #storyButton.news { animation: news 1s ease-in-out 7; }
   @keyframes news { 50% { background: rgba(255, 205, 90, 0.9); box-shadow: 0 0 0 5px rgba(255, 220, 120, 0.45); } }
-  #storyStrip { position: fixed; inset: auto; left: auto; bottom: auto; right: calc(4px + env(safe-area-inset-right)); width: 20px; z-index: 6; touch-action: none; border-radius: 4px; }
+  #storyStrip { position: fixed; inset: auto; left: auto; bottom: auto; right: calc(4px + env(safe-area-inset-right)); width: 44px; z-index: 6; touch-action: none; border-radius: 4px; }
   #storyEnd { position: fixed; left: 0; right: 0; bottom: 0; max-height: 38%; overflow-y: auto; -webkit-overflow-scrolling: touch; touch-action: pan-y; overscroll-behavior: contain; background: linear-gradient(rgba(14, 22, 19, 0), rgba(14, 22, 19, 0.88) 26px); padding: 34px 14px calc(12px + env(safe-area-inset-bottom)); z-index: 5; animation: show2 0.6s ease-out; }
   @keyframes show2 { from { opacity: 0; } }
   #storyHead { display: flex; align-items: center; gap: 14px; font-weight: 700; font-size: 16px; font-variant-numeric: tabular-nums; margin: 0 auto 8px; max-width: 420px; }

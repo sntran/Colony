@@ -11,6 +11,13 @@ import { encodeMove, toBase64 } from "./state.js";
 const SLIDE = [0, 0.45, -0.45, 0.9, -0.9, 1.3, -1.3];
 // The longest step of the body in one calculation. Small steps keep the body on its cells.
 const STEP_TIME = 1 / 30;
+// The stick pushes in one direction for this many seconds, and the body is still near
+// where it was: the body is held, and goes along the way on foot.
+const HELD_TIME = 0.6;
+// The body is held when it went less than this part of the distance of its speed.
+const HELD_PART = 0.25;
+// Two pushes are in one direction when the dot product of their directions is this or more.
+const SAME_PUSH = 0.9;
 // A position in a message has a step of 1 / 500. The body is always at such a position:
 // the page and the server then find the same cell for it.
 const round = (value) => Math.round(value * 500) / 500;
@@ -41,7 +48,11 @@ export class Player {
     // The time that the body continues around a corner, and the push that started it.
     this.aroundLeft = 0;
     this.aroundPush = [0, 1];
-    // Numbers for the tests.
+    // The positions of the body while the stick pushes in one direction: { t, x, z, nx, nz }.
+    this.pushed = [];
+    this.clock = 0;
+    // Numbers for the tests: the times that a held body went along the way.
+    this.helds = 0;
     this.locks = 0;
     // The locks that the server refused.
     this.noLocks = 0;
@@ -103,6 +114,16 @@ export class Player {
       const around = this.aroundLeft > 0 && nx * this.aroundPush[0] + nz * this.aroundPush[1] > 0.8;
       this.aroundLeft = around ? this.aroundLeft - dt : 0;
       let moved = around && this.around(nx, nz, step);
+      // A slide can move the body to and fro along an edge, in a pocket of the bank or on
+      // a cell of a bridge that has water on three sides. The body then moves at each
+      // step, but it does not get anywhere. Then it goes along the way on foot too.
+      if (!moved && !around && this.held(nx, nz, dt) && this.around(nx, nz, step)) {
+        moved = true;
+        this.helds++;
+        this.aroundLeft = 0.5;
+        this.aroundPush = [nx, nz];
+        this.pushed = [];
+      }
       for (let i = 0; i < SLIDE.length && !moved; i++) {
         const cos = Math.cos(SLIDE[i]);
         const sin = Math.sin(SLIDE[i]);
@@ -117,8 +138,24 @@ export class Player {
       while (turn < -Math.PI) turn += 2 * Math.PI;
       me.heading += turn * Math.min(1, dt * 14);
       me.phase += step * 13;
+    } else {
+      this.pushed = [];
     }
     me.y += (world.heightAt(me.x, me.z) - me.y) * Math.min(1, dt * 12);
+  }
+
+  // True when the stick pushed in the direction (nx, nz) for HELD_TIME seconds or more,
+  // and the body went less than HELD_PART of the distance that its speed gives.
+  held(nx, nz, dt) {
+    const me = this.me;
+    this.clock += dt;
+    const first = this.pushed[0];
+    if (first && nx * first.nx + nz * first.nz < SAME_PUSH) this.pushed = [];
+    this.pushed.push({ t: this.clock, x: me.x, z: me.z, nx, nz });
+    while (this.pushed.length > 1 && this.clock - this.pushed[0].t > HELD_TIME) this.pushed.shift();
+    const start = this.pushed[0];
+    if (this.clock - start.t < HELD_TIME - 2 * STEP_TIME) return false;
+    return Math.hypot(me.x - start.x, me.z - start.z) < this.world.speed * HELD_TIME * HELD_PART;
   }
 
   // Moves the body to a point, if a body can stand there. Returns true if the body moved.
@@ -133,10 +170,17 @@ export class Player {
     return true;
   }
 
-  // The push is blocked: water is in the way. If the player pushes in the direction of the
-  // goal of the arrow, the body goes along the way on foot to that goal: around the
-  // corner of a bridge, or to the start of a bridge. Thus "push at what you see" works.
-  // Returns true if the body moved.
+  // The push is blocked: water is in the way, or the body is held. If the player pushes
+  // in the direction of the goal of the guide, the body goes along the way on foot to that
+  // goal: around the corner of a bridge, or to the start of a bridge. Thus "push at what
+  // you see" works. Returns true if the body moved.
+  //
+  // The body walks to the first of three points that it can move toward: the aim of the
+  // route, the center of the next cell of the way, and the center of its own cell. The
+  // aim is for the place where the guide looked: from an other place in the same cell, the
+  // straight line to it can go across water. A cell is a hexagon: from each place in it,
+  // the line to its center stays in it, and from its center the line to the center of a
+  // neighbor goes across only these two cells.
   around(dx, dz, step) {
     const me = this.me;
     const guide = this.guide.guide(me, this.last);
@@ -144,8 +188,20 @@ export class Player {
     if (!route || route.steps === 0) return false;
     // Only if the goal is in front of the push, not behind it.
     if ((route.x - me.x) * dx + (route.z - me.z) * dz <= 0) return false;
-    const ax = route.aimX - me.x;
-    const az = route.aimZ - me.z;
+    const grid = this.world.grid;
+    const here = grid.cellAt(me.x, me.z);
+    const points = [[route.aimX, route.aimZ], [route.nextX, route.nextZ]];
+    if (here >= 0) points.push([grid.x(here), grid.z(here)]);
+    for (const [px, pz] of points) {
+      if (px === undefined || pz === undefined) continue;
+      if (this.toward(px - me.x, pz - me.z, step)) return true;
+    }
+    return false;
+  }
+
+  // Moves the body a step toward a point that is (ax, az) away. Returns true if it moved.
+  toward(ax, az, step) {
+    const me = this.me;
     const distance = Math.hypot(ax, az);
     if (distance < 0.02) return false;
     const length = Math.min(distance, step * 0.8);

@@ -21,8 +21,11 @@ const server = await startServer({ seed: Number(seed), save, port });
 try {
   const result = await run(Number(clients), Number(minutes), (...words) => console.log(`[${clients}/${seed}]`, ...words));
   result.seed = Number(seed);
+  // The food takes of the players in the log of the server, with their reasons.
+  result.foodTakes = { guide: 0, stand: 0 };
+  for (const match of server.log().matchAll(/food take: tick \d+, player \d+, reason (guide|stand)/g)) result.foodTakes[match[1]]++;
   writeFileSync(path.join(root, `tmp/fast-${clients}-${seed}.json`), JSON.stringify(result, null, 1));
-  console.log(`[${clients}/${seed}] done: ${result.crossed} crossings in ${result.seconds} s, ${result.noLock} clients with no lock, ${result.noTrip} with no trip, idle ${result.longestIdle} s, the longest time with no lock and 10 spare bodies or more ${result.longestNoLock} s (at ${result.noLockAt} s), food taken with no guide to the pile ${result.unwanted}`);
+  console.log(`[${clients}/${seed}] done: ${result.crossed} crossings in ${result.seconds} s, ${result.noLock} clients with no lock, ${result.noTrip} with no trip, idle ${result.longestIdle} s, the longest time with no lock and 10 spare bodies or more ${result.longestNoLock} s (at ${result.noLockAt} s), the longest time with no lock and 5 spare bodies or more while the stick pushes ${JSON.stringify(result.longestHeld)}, food taken with no guide to the pile ${result.unwanted}, the reasons of the server ${JSON.stringify(result.foodTakes)}`);
 } finally {
   await server.stop();
 }

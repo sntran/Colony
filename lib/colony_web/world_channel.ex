@@ -90,12 +90,17 @@ defmodule ColonyWeb.WorldChannel do
   def handle_in("body", _params, socket), do: {:reply, :error, socket}
 
   # The person asks for a new random name. The message has no text: the server makes the
-  # name. A message with text gets "error", and the name does not change.
+  # name. A message with text gets "error", and the name does not change. `wait` is the
+  # time in seconds until the person can get a new name again.
   def handle_in("name", params, %{assigns: %{id: id}} = socket)
       when id != nil and params == %{} do
     case Server.rename(id) do
-      {:ok, name} -> {:reply, {:ok, %{name: name}}, socket}
-      :error -> {:reply, :error, socket}
+      {:ok, name} ->
+        wait = Keyword.fetch!(Application.fetch_env!(:colony, :game), :rename_seconds)
+        {:reply, {:ok, %{name: name, wait: wait}}, socket}
+
+      :error ->
+        {:reply, :error, socket}
     end
   end
 

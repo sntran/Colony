@@ -74,7 +74,8 @@ export class Net {
     return this.ask("body", { cell });
   }
 
-  // Asks the server for a new random name. The reply is { name }, or null.
+  // Asks the server for a new random name. The reply is { name, wait }, or null. `wait` is
+  // the time in seconds until the server gives a new name again.
   rename() {
     return this.ask("name", {});
   }
