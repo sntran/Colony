@@ -69,7 +69,13 @@ jobs:
         run: mix colony.icons --native app/android
       - name: Build the app for the emulator
         working-directory: app/android
-        run: ./gradlew assembleDebug --no-daemon --stacktrace
+        # Maven Central can answer 429 (too many requests) to a runner: try again.
+        run: |
+          for i in 1 2 3; do
+            ./gradlew assembleDebug --no-daemon --stacktrace && exit 0
+            sleep $((60 * i))
+          done
+          exit 1
       - name: Let the emulator use KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -99,11 +105,15 @@ jobs:
           node prepare.mjs web
           npx cap sync android
           cd android
-          ./gradlew bundleRelease --no-daemon \
-            -Pandroid.injected.signing.store.file="$RUNNER_TEMP/upload.jks" \
-            -Pandroid.injected.signing.store.password="$KEYSTORE_PASSWORD" \
-            -Pandroid.injected.signing.key.alias="$KEY_ALIAS" \
-            -Pandroid.injected.signing.key.password="$KEY_PASSWORD"
+          for i in 1 2 3; do
+            ./gradlew bundleRelease --no-daemon \
+              -Pandroid.injected.signing.store.file="$RUNNER_TEMP/upload.jks" \
+              -Pandroid.injected.signing.store.password="$KEYSTORE_PASSWORD" \
+              -Pandroid.injected.signing.key.alias="$KEY_ALIAS" \
+              -Pandroid.injected.signing.key.password="$KEY_PASSWORD" && break
+            [ $i = 3 ] && exit 1
+            sleep $((60 * i))
+          done
           rm -f "$RUNNER_TEMP/upload.jks"
           mkdir -p ../../shots
           cp app/build/outputs/bundle/release/app-release.aab ../../shots/

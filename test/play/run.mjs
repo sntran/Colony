@@ -162,7 +162,9 @@ const tests = {
       const browser = await launch();
       try {
         const session = await open(browser);
-        const crowd = fast > 0 ? (await import("./crowd.mjs")).run(fast, minutes, () => {}) : null;
+        // The log of the fast clients: only their food takes with no guide to the pile.
+        const fastLog = (...words) => words[0] === "food with no guide to the pile" && console.log("  fast client:", ...words);
+        const crowd = fast > 0 ? (await import("./crowd.mjs")).run(fast, minutes, fastLog) : null;
         const crossings = [];
         let stage = 1;
         let before = null;

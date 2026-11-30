@@ -47,12 +47,15 @@ done
 say "the simulator runs"
 xcrun simctl install "$udid" "$APP"
 say "the app is installed"
-xcrun simctl launch "$udid" com.sntran.colony
+# The output of the app has the console of the page (Capacitor writes it there).
+xcrun simctl launch --stdout="$OUT/ios-console.txt" --stderr="$OUT/ios-console.txt" "$udid" com.sntran.colony
 say "the app started"
-sleep 20
+# The simulator of a runner draws with software: the code of the page starts after 20 to
+# 40 seconds. The test build taps "Play" 40 seconds after that (prepare.mjs --play-after).
+sleep 60
 xcrun simctl io "$udid" screenshot "$OUT/ios-title.png"
 say "the title"
-sleep 20
+sleep 70
 xcrun simctl io "$udid" screenshot "$OUT/ios-game.png"
 say "the game; stop the game server"
 kill "$SERVER_PID" || true

@@ -62,7 +62,7 @@ jobs:
         working-directory: app
         run: |
           npm ci --no-audit --no-fund
-          node prepare.mjs web --server http://localhost:4000 --play-after 20 --scale 0.5
+          node prepare.mjs web --server http://localhost:4000 --play-after 40 --scale 0.5
           npx cap add ios
           node prepare.mjs native
       - name: Make the icons and the first screens

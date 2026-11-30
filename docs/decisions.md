@@ -1155,3 +1155,12 @@ These are the decisions that the plan does not make. The plan is
      connection to the machine (10.0.2.2) open, and the messages came: the page correctly
      showed no screen. The script now also turns on airplane mode, and a rule of the
      firewall of the emulator (with `adb root`) refuses the connection to the server.
+292. **A screen of the connection hides the title.** The screen "No network." or "The game
+     server does not answer." is over the title screen, with a dark background. The words
+     of the title showed through it, and the words overlapped. Now the title is hidden
+     while such a screen shows.
+293. **The Android emulator of the workflow** is slow: the launcher of the emulator can stop
+     to answer, and the system then shows a dialog over the app. The script hides the
+     dialogs of errors (`hide_error_dialogs`) and stops the launcher before each picture.
+     The Gradle build tries again two times: Maven Central can answer 429 (too many
+     requests) to a runner.

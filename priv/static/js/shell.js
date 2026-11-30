@@ -145,6 +145,7 @@ export class Shell {
     $("connecting").hidden = state !== "connecting";
     const text = { noAnswer: W.noAnswer, noNetwork: W.noNetwork, update: W.update, full: W.full, limit: W.limit }[state];
     $("screen").hidden = !text;
+    document.body.classList.toggle("screen", Boolean(text));
     if (text) $("screenText").textContent = text;
     // An app with an old protocol cannot play: "Try again" does not help there.
     $("screenTry").hidden = state === "update";
