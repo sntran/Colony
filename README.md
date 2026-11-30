@@ -4,7 +4,8 @@ Colony is a multiplayer game in a browser. Each player controls one small creatu
 **body**. One body cannot cross a river. Many bodies can: a body **locks** to the edge of
 the land or to a locked body, and the locked bodies make a bridge.
 
-This repo has the fifth version of the prototype. "Colony" is a working name.
+This repo has the seventh version of the prototype. The name of the game ("Colony") and
+its version are in one place: [`priv/static/js/version.js`](priv/static/js/version.js).
 
 - **The players are the bridge.** When you lock your body, you leave it. The body stays in
   the bridge with your name. You then have the body of a **spare body** of the colony.
@@ -16,7 +17,17 @@ This repo has the fifth version of the prototype. "Colony" is a working name.
   the body of a player: they wait at the crossing place, and each lock uses one.
 - **The guide** always shows one target: the nest if you carry food, the nearest open cell
   if the colony has a spare body, or the nearest pile with food.
-- Players do not chat, and the screen has no sentences: signs, numbers and names only.
+- **A fair open cell.** In each tick, the server gives each open cell to one player at
+  most: the nearest player whose guide shows it. The guides of the other players show
+  another open cell, if one is free. A thin ring in the color of that player is on the
+  cell.
+- Players do not chat, and the screen of the game has no sentences: signs, numbers and
+  names only. Words show only on the title screen, on the screens of the connection and
+  in "About".
+- **Ready for the stores.** The server runs as a service on a Debian machine
+  ([`docs/deploy.md`](docs/deploy.md)), with copies of the world each hour. The page is a
+  web app that opens with no network. The same page is an Android app and an iOS app
+  ([`app/`](app/), [`docs/store.md`](docs/store.md)).
 - A **crossing** is the moment when a bridge touches the next land. It makes a **record**
   of the bridge, with the names of its builders. The nest moves to the foot of the new
   bridge, and the next pile appears across the next river.
@@ -29,6 +40,8 @@ This repo has the fifth version of the prototype. "Colony" is a working name.
 
 | | Plan | Report of the tests |
 |---|---|---|
+| Seventh version | [`0007-ready-for-the-stores.md`](docs/plans/0007-ready-for-the-stores.md) | [`docs/playtests/0007-ready-for-the-stores.md`](docs/playtests/0007-ready-for-the-stores.md) |
+| Sixth version | [`0006-no-body-held.md`](docs/plans/0006-no-body-held.md) | [`docs/playtests/0006-no-body-held.md`](docs/playtests/0006-no-body-held.md) |
 | Fifth version | [`0005-fair-food-and-names.md`](docs/plans/0005-fair-food-and-names.md) | [`docs/playtests/0005-fair-food-and-names.md`](docs/playtests/0005-fair-food-and-names.md) |
 | Fourth version | [`0004-the-road-north.md`](docs/plans/0004-the-road-north.md) | [`docs/playtests/0004-the-road-north.md`](docs/playtests/0004-the-road-north.md) |
 | Third version | [`0003-the-crossing.md`](docs/plans/0003-the-crossing.md) | [`docs/playtests/0003-the-crossing.md`](docs/playtests/0003-the-crossing.md) |
@@ -80,7 +93,7 @@ The workflow file is on the branch `main`: GitHub starts a workflow by hand only
 default branch. The game comes from the branch that you give.
 
 1. On GitHub, open "Actions", then "Play session", then "Run workflow".
-2. Set the branch that has the game (the default is `feat/0006-no-body-held`), the
+2. Set the branch that has the game (for example `feat/0007-ready-for-the-stores`), the
    minutes (60 by default, 120 at most), the number of helpers, and how the workers move
    (`cells` by default, or `boids`). The config has the carriers and the spare bodies.
 3. Open the summary of the job. After about one minute and a half it has two addresses:
@@ -98,7 +111,48 @@ It also runs on a computer with Linux:
 MINUTES=30 HELPERS=2 WORKER_MOVE=boids sh scripts/play_session.sh
 ```
 
+## The server that is always on
+
+[`docs/deploy.md`](docs/deploy.md) has all the steps: a Debian container, the install
+script [`scripts/install.sh`](scripts/install.sh) (a release of `mix release` as a service
+of systemd), a named tunnel of Cloudflare, the copies of the world, and the checks from
+outside. In short, as root in a copy of the repository on a new Debian machine:
+
+```sh
+sh scripts/install.sh
+curl -s localhost:4000/health
+```
+
+`GET /health` answers with the version, the tick, the persons and the time of the last
+copy. The release starts with `bin/server` (not `bin/colony start`): see
+`docs/decisions.md`.
+
+## The apps
+
+[`app/`](app/) is one Capacitor project for Android and iOS. The apps have the files of the
+page, and they connect to the server in [`app/app.config.json`](app/app.config.json). The
+workflows [`android.yml`](.github/workflows/android.yml) and
+[`ios.yml`](.github/workflows/ios.yml) make the native projects, build the apps, start them
+on the emulator and on the simulator with the game server of the branch, and make 3
+screenshots. With the keys of the owner in the secrets, they also make signed builds. The
+answers and the texts for the stores are in [`docs/store.md`](docs/store.md).
+
+```sh
+cd app && npm ci
+node prepare.mjs web                   # the files of the page, with the server of app.config.json
+npx cap add android                    # or ios
+node prepare.mjs native
+cd .. && mix colony.icons --native app/android
+```
+
+`mix colony.icons --out DIR` writes the icons and the pictures of the stores from
+[`priv/static/icon.svg`](priv/static/icon.svg).
+
 ## Play
+
+The title screen shows the name, the goal, and "Play" ("Play as" and your name when you
+come back). The small buttons are Sound, Vibration, Privacy and About. "About" has the
+version, the credits and "Forget me". The privacy text is at `/privacy`.
 
 | | Keys | Touch |
 |---|---|---|
@@ -184,6 +238,11 @@ These values from the environment change the config for one run:
 | `COLONY_SEED` | The seed of the lands and of the rivers for a new world. |
 | `COLONY_SAVE_FILE` | The path of the save file. |
 | `COLONY_WORKER_MOVE` | How the workers move: `cells` (the default) or `boids`. |
+| `COLONY_MAX_PLAYERS` | The most persons in the world. The default is 20. |
+| `COLONY_JOINS_PER_MINUTE` | The most joins from one address in one minute. The default is 10. |
+| `COLONY_COPY_DIR` | The folder of the copies of the world. With no folder, no copies. |
+| `COLONY_HOST` | The name of the server in its addresses (the release only). |
+| `SECRET_KEY_BASE` | A random key (the release only). `scripts/install.sh` makes it. |
 
 ### Workers that flock (a trial)
 
@@ -237,8 +296,22 @@ mix colony.table --runs 200
 mix test
 ```
 
-The tests run the world with no browser. They show the results of plan 0006, plan 0005
-and plan 0004. Plan 0006:
+The tests run the world with no browser. They show the results of plans 0004 to 0007.
+Plan 0007 (`test/claims_test.exs`, `test/stores_test.exs`, `test/food_test.exs`):
+
+1. Two players whose guides show the same open cell: the nearer player gets the claim, and
+   the guide of the other player shows another open cell. A claim ends at a lock, at a
+   change of the guide and after 8 seconds.
+2. No "stand" take in the 3 seconds after a crossing.
+3. A join with another version of the protocol gets `update`.
+4. A full world: person 21 gets `full`.
+5. "Forget me": the world, the records and the next copy have the new name, and the secret
+   number is gone.
+6. The 11th join of one minute from one address gets `limit`.
+7. The copies: with a fast clock, a copy each hour, the copies of the hours for 7 days and
+   of the days for 90 days. The server starts from a copy.
+
+Plan 0006:
 
 1. A body on a locked cell with water on three sides, and a body in a pocket of the bank:
    the stick pushes at the mark of the guide, and the body gets to the open cell in 10
@@ -294,7 +367,12 @@ The task makes a long world first: 20 crossings or more and 2,000 locked bodies.
 runs 150 carriers, 200 spare bodies, 20 clients and 8 helpers for 5 minutes at 10 ticks
 each second. It prints the tick time (median, 95th and 99th percentile), the memory, and
 the bytes each second for each client. For a short run: `mix colony.load --seconds 30`. With
-workers that flock: `COLONY_WORKER_MOVE=boids mix colony.load`.
+workers that flock: `COLONY_WORKER_MOVE=boids mix colony.load`. With the release:
+
+```sh
+MIX_ENV=prod mix release --overwrite
+mix colony.load --release _build/prod/rel/colony
+```
 
 ### Play test
 
@@ -321,6 +399,11 @@ node test/play/fast.mjs 20 10 2027     # 20 fast clients for 10 minutes, seed 20
 | `names` | A changed page sends a name with text; a new name and a second browser (play test 4). |
 | `longstory` | The story of a world with 35 crossings: the end view and the picture (play test 5). |
 | `deadscreen`, `bodies`, `two`, `longworld`, `shots` | The tests of plan 0004. |
+| `newperson` | The title screen, a tap on Play, and the first lock (plan 0007, play test 3). |
+| `lost` | The server stops for 10 seconds, then for 40 seconds (plan 0007, play test 4). |
+| `offline` | No network at the start, then the network comes back (plan 0007, play test 5). |
+| `slowphone` | The processor 4 times slower, with 20 players: the frame time (plan 0007, play test 6). |
+| `store.mjs` | The pictures of the stores at their sizes: `node test/play/store.mjs`. |
 
 `SEEDS=2027,11,42` sets the seeds, `DEAD_RUNS=10` the runs of `deadscreen`, and
 `WORKER_MOVE=boids` makes the workers flock. `PORT=4100 COLONY_URL=http://localhost:4100/`
@@ -351,9 +434,12 @@ use the same script, and the code of the page for the world, the guide and the b
 | `lib/colony/table.ex` | The table of the bridges: the bodies of a bridge across each width. |
 | `lib/colony/protocol.ex` | The binary messages. |
 | `lib/colony/store.ex` | The save file. |
-| `lib/colony/server.ex` | The process that moves the world 10 times each second. |
-| `lib/colony_web/` | The Phoenix endpoint, the channel and the plug that sends the page. |
-| `lib/mix/tasks/` | `mix colony.reset`, `mix colony.records`, `mix colony.load`, `mix colony.table`, `mix colony.contracts` and `mix colony.join` (one test player joins a world at an address). |
+| `lib/colony/server.ex` | The process that moves the world 10 times each second. It writes the world file and the copies. |
+| `lib/colony/copies.ex`, `joins.ex`, `clock.ex` | The copies of the world, the limit of the joins, and the clock of the copies. |
+| `lib/colony/icon.ex` | Draws `priv/static/icon.svg` into PNG files. |
+| `lib/colony/version.ex` | Reads the name and the versions from `priv/static/js/version.js`. |
+| `lib/colony_web/` | The Phoenix endpoint, the channel, `/health`, and the plug that sends the page, the icons, the manifest and the service worker. |
+| `lib/mix/tasks/` | `mix colony.reset`, `mix colony.records`, `mix colony.load`, `mix colony.table`, `mix colony.contracts`, `mix colony.icons` and `mix colony.join` (one test player joins a world at an address). |
 | `specs/` | The contracts of the world in TLA+, and their models. |
 | `priv/static/` | The page: one HTML file and JavaScript modules. It has no build step. |
 | `priv/static/js/state.js` | The world as the page knows it, from the messages. |
@@ -361,6 +447,10 @@ use the same script, and the code of the page for the world, the guide and the b
 | `priv/static/js/render.js`, `geometry.js`, `fx.js` | The picture: WebGL2 and the shapes. |
 | `priv/static/js/sound.js` | The sound: the Web Audio API. |
 | `priv/static/js/story.js` | The story and its picture. |
+| `priv/static/js/shell.js`, `words.js`, `version.js`, `config.js` | The title screen, the screens of the connection, the settings and the native parts of the apps; all the words; the name and the versions; the address of the server. |
+| `priv/static/sw.js`, `privacy.html`, `icon.svg` | The service worker, the privacy text, and the one picture of the icons. |
+| `app/` | The Capacitor project of the apps, with the scripts of the screenshots. |
+| `rel/overlays/bin/server`, `scripts/install.sh`, `scripts/beam.sh` | The start of the release, the install on Debian, and beam.com for the workflows. |
 | `scripts/play_session.sh` | The server and the tunnel of a play session. |
 | `test/` | The automatic tests. `test/play/` has the play tests. |
 

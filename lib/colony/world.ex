@@ -74,8 +74,9 @@ defmodule Colony.World do
             # {player id, cell}: the claim of the player on that cell ended after
             # `claim_seconds`. The player cannot claim the cell again while its guide shows it.
             spent: MapSet.new(),
-            # The open cell that the guide of each player showed at the last tick, with the
-            # things that the guide used: id => {key, {cell, steps, distance} or nil}.
+            # The open cell that the guide of each player showed at its last search, with
+            # the things that the guide used and the tick of the search:
+            # id => {key, {cell, steps, distance} or nil, tick}.
             wants: %{},
             # The time of the first lock of each bridge: river => time.
             first_lock: %{},
@@ -182,6 +183,7 @@ defmodule Colony.World do
       crossing_ticks: round(Keyword.fetch!(cfg, :crossing_seconds) * rate),
       rename_ticks: round(Keyword.fetch!(cfg, :rename_seconds) * rate),
       claim_ticks: round(Keyword.fetch!(cfg, :claim_seconds) * rate),
+      claim_searches: Keyword.fetch!(cfg, :claim_searches),
       nest_touch: Keyword.fetch!(cfg, :nest_touch),
       nest_rows: Keyword.fetch!(cfg, :nest_rows),
       player_food: Keyword.fetch!(cfg, :player_food),
@@ -1412,24 +1414,18 @@ defmodule Colony.World do
       {world.lock_count, map_size(world.locked), world.stage, spare(world) > 0,
        spare(world) < map_size(world.players), map_size(world.to_pile)}
 
-    {wants, cache} =
-      Enum.reduce(world.players, {[], %{}}, fn {id, player}, {wants, cache} ->
-        taken = for {cell, {other, _}} <- world.claims, other != id, do: cell
-        key = {common, player.cell, player.carry == nil, player.last, Enum.sort(taken)}
-
-        want =
-          case world.wants do
-            %{^id => {^key, want}} -> want
-            _ -> want(world, id, player)
-          end
-
-        wants =
-          if want, do: [{id, elem(want, 0), elem(want, 1), elem(want, 2)} | wants], else: wants
-
-        {wants, Map.put(cache, id, {key, want})}
+    # The key of the guide of each player. The claims of the other players change the
+    # guide only while an open cell has no claim of another player (Guide).
+    keys =
+      Map.new(world.players, fn {id, player} ->
+        taken = for {cell, {other, _}} <- world.claims, other != id, open?(world, cell), do: cell
+        taken = if map_size(world.open) > length(taken), do: Enum.sort(taken), else: :all
+        {id, {common, player.cell, player.carry == nil, player.last, taken}}
       end)
 
+    cache = guides(world, keys)
     world = %{world | wants: cache}
+    wants = for {id, {_key, want, _tick}} <- cache, want, do: Tuple.insert_at(want, 0, id)
 
     shown = Map.new(wants, fn {id, cell, _steps, _distance} -> {id, cell} end)
     spent = MapSet.filter(world.spent, fn {id, cell} -> Map.get(shown, id) == cell end)
@@ -1463,6 +1459,45 @@ defmodule Colony.World do
   end
 
   defp owners(claims), do: Map.new(claims, fn {cell, {id, _since}} -> {cell, id} end)
+
+  # The guide of each player for the claims, in a cache: id => {key, want, tick of the
+  # search}. A player whose key did not change keeps its last answer. Of the others, these
+  # players search first: a player with no answer, a player that carries food (no search
+  # on foot), and a player whose open cell is not open now (a lock). Then the others
+  # search, the oldest answer first, to `claim_searches` searches in one tick. The other
+  # players keep their last answer until a next tick: thus a crowd costs about the same
+  # time in each tick.
+  defp guides(world, keys) do
+    cache = Map.take(world.wants, Map.keys(keys))
+
+    stale =
+      for {id, key} <- keys,
+          not match?(%{^id => {^key, _, _}}, cache),
+          do: {urgency(world, world.players[id], Map.get(cache, id)), id}
+
+    {now, later} =
+      stale
+      |> Enum.sort()
+      |> Enum.split_with(fn {{first, _}, _id} -> first == 0 end)
+
+    later = Enum.take(later, max(world.p.claim_searches - length(now), 0))
+
+    cache =
+      Enum.reduce(now ++ later, cache, fn {_urgency, id}, cache ->
+        Map.put(cache, id, {keys[id], want(world, id, world.players[id]), world.tick})
+      end)
+
+    cache
+  end
+
+  # {0, _} searches in this tick. Of the others, the oldest answer first.
+  defp urgency(_world, _player, nil), do: {0, 0}
+  defp urgency(_world, %{carry: carry}, {_key, _want, tick}) when carry != nil, do: {0, tick}
+  defp urgency(_world, _player, {_key, nil, tick}), do: {1, tick}
+
+  defp urgency(world, _player, {_key, {cell, _steps, _distance}, tick}) do
+    if open?(world, cell), do: {1, tick}, else: {0, tick}
+  end
 
   # The open cell that the guide of the player shows: {cell, steps, distance}, or nil.
   defp want(world, id, player) do

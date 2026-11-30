@@ -961,3 +961,171 @@ These are the decisions that the plan does not make. The plan is
      of the slow player from the log of the server. The script does not change.
 251. **Two play tests at one time.** A test uses the port of `PORT`, and its save file is
      `tmp/play-world-PORT.bin`. Thus two tests can run on two ports.
+
+## Plan 0007: Ready for the stores
+
+### A fair open cell and the crossing
+
+252. **The tie rule of a claim.** Of the players whose guide shows the same open cell, the
+     claim goes to the player with the fewest steps on foot. Of two players with the same
+     steps, the player that has the claim keeps it. Then the player nearer in a straight
+     line gets it, then the lower player number. Thus a claim does not jump between two
+     players in each tick.
+253. **When the server makes the claims.** At the end of each tick, after the moves. The
+     guide of each player uses the claims of the tick before, as the guide of the page
+     does: the page gets the claims in the message of the same tick (section 18 of the
+     protocol). A guide does not show a cell that another player claimed while a free open
+     cell is there. With no free open cell, it shows a claimed cell, as before.
+254. **The end of a claim after 8 seconds.** The claim ends, and the same player does not
+     get the same cell again while its guide shows that cell. When its guide shows
+     another thing, the player can get the cell again. Without this, a player that stands
+     still keeps the cell for all time: each 8 seconds it gets a new claim.
+255. **The claims and the contracts.** A claim changes only what the guide shows. Each
+     body can still lock into each open cell ("locks stay open to all"). The contracts in
+     `specs/` have no guide: thus no contract changes. `test/claims_test.exs` and
+     `test/guide_test.exs` test the claims.
+256. **The cost of the claims.** The server searches the guide of each player for the
+     claims. A search on foot from the nest to the bank of the long world of the load test
+     visits about 950 cells, in about 0.9 ms. The first version searched for each player in
+     each tick: the median tick of the load test was 21.9 ms (1.04 ms in plan 0006). Now:
+     - The server keeps the last answer of the guide of each player, with the things that
+       change it: the cell of the body, the load, the last act, the claims of the other
+       players, the locks, the stage and the spare bodies. With no change, it does not
+       search again.
+     - The claims of the other players change the guide only while an open cell has no
+       claim of another player. When each open cell has such a claim, they are not in the
+       key. In the load test, 18 to 20 of the 20 open cells had a claim: with them in the
+       key, each change of one claim made all the players search again.
+     - In one tick, the server makes `claim_searches` (6) searches or fewer. A player with
+       no answer, a player that carries food, and a player whose open cell is not open now
+       search first. The others search in their turn, the oldest answer first. An answer is
+       0.5 seconds old or less with 28 players. Thus a lock does not make 28 searches in one
+       tick.
+     The result is in the report (section 5.2).
+257. **The ring of a claim.** The page draws a thin ring in the color of the player on each
+     open cell that another player claims. It draws no ring on my own claim: the mark of
+     the guide is on that cell.
+258. **The time after a crossing.** `crossing_seconds: 3` in `config/game.exs`. The hello
+     message gives it to the page, and the camera of the page shows the full bridge for
+     that time. During that time the server does not count the stand of a body on a pile.
+     The count starts again at the end of that time: a body that stays on the pile takes
+     food after 1 more second.
+259. **The log of the crossings.** The server writes one line for each crossing
+     (`crossing: tick T, river K`). The slow play test compares the ticks of the "stand"
+     takes with it.
+
+### The connection
+
+260. **The time with no tick** counts from the last message of the server. A page that only
+     looks (the title screen) gets ticks only while a person plays: for it, only the state
+     of the socket counts. "Try again" loads the page again.
+261. **The version.** `priv/static/js/version.js` has the name, the version and the version
+     of the protocol (`PROTOCOL`, now 7). The server reads the same file at compile time.
+     A join with another version, or with no version, gets the answer `update`.
+262. **A full world.** `max_players` counts persons with a body. A page that only looks (the
+     title screen) can always join. A tap on "Play" in a full world shows "The world is
+     full".
+263. **The limit of the joins** counts the joins that the server accepts, also the joins to
+     look, in a window of 60 seconds. A refused join does not count. The address is the
+     address of the connection; behind the tunnel (a connection from the machine itself),
+     it is the first address of `X-Forwarded-For`. Over the limit, the page shows "Too many
+     joins from this network. Try again in a minute.": the plan gives no words for it.
+264. **The origin of the WebSocket.** The apps connect from `https://localhost` (Android) and
+     `capacitor://localhost` (iOS): the server does not check the origin
+     (`check_origin: false`). The game has no login, thus no other page can act for a
+     person.
+
+### The title screen and the words
+
+265. **The words.** All the words of the page are in `priv/static/js/words.js`: the title
+     screen, the screens of the connection, "About" and "Forget me". The screen of the game
+     still has only signs, numbers and names. I changed CONTRIBUTING.md for this.
+266. **"Play as NAME".** The page keeps the last name that the server gave
+     (`colony.lastName` in the storage of the browser). The server can give another name
+     after a "Forget me" or a new world: then the next title shows the new name.
+267. **The credits** say that all the ants, the lands and the sounds come from code, and
+     name Elixir, Phoenix and WebGL.
+
+### The server that is always on
+
+268. **The release and beam.com.** The script `bin/colony start` of `mix release` runs
+     `elixir` with a boot file, and beam.com does not start the release that way. The
+     release has its own script `bin/server` (`rel/overlays/bin/server`): it runs beam.com
+     as `erl` with the boot file, the config and `vm.args` of the release. The release has
+     no ERTS (`include_erts: false`): the install script gets beam.com.
+269. **The world file** is written each 30 seconds (as before) and when the server stops.
+     The plan asks for each minute: 30 seconds is more often.
+270. **The copies.** The server makes a copy when the last copy is older than
+     `copy_seconds` (3,600), and at the start when there is no copy. A copy of an hour has
+     the name of its hour in UTC. The copy of a day is the last copy of the hours of that
+     day. The server deletes the copies of the hours after 7 days and the copies of the
+     days after 90 days, by the date in the name. Each copy has a `.json` file with the
+     records and the story (the same as `mix colony.records`). The server writes each file
+     to a temporary name first, then renames it.
+271. **`GET /health`** answers 200 with the version, the tick, the persons and the time of
+     the last copy, or 503 when the world process does not answer.
+272. **The logs keep the addresses for 14 days.** The install script sets
+     `MaxRetentionSec=14day` for journald. The server logs the address of each join.
+273. **The test machine.** The machine of the tests has cgroup version 1. The systemd of
+     Debian 13 does not start on it in a container. Thus I tested the install script on
+     Debian 12 in Docker. An LXC container of Proxmox has cgroup version 2: Debian 12 and
+     13 are both correct there.
+274. **The address of a test build** of the apps: `http://10.0.2.2:4000` (the machine of
+     the Android emulator) and `http://localhost:4000` (the iOS simulator). Only a test
+     build permits a connection with no TLS (`cleartext` and `allowMixedContent`).
+
+### Privacy
+
+275. **"Forget me"** gives all the bodies of the person a new random name in the world, the
+     records and the story, and deletes the secret number from the world. The server
+     writes the world file at once. The page deletes its secret number and its last name,
+     and loads again as a new person. The copies from before keep the old name until the
+     server deletes them.
+276. **The privacy text** is one static file, `priv/static/privacy.html`, with no script.
+     The server sends it at `/privacy`. The apps have the same file. The contact email is
+     a placeholder (`privacy@example.com`) until the owner gives the address.
+
+### The web app and the apps
+
+277. **The icons.** `priv/static/icon.svg` is the one picture of the game: text with
+     rectangles, polygons, circles and ellipses. `Colony.Icon` (Elixir, no NIF) draws it
+     into PNG files of each size: the web icons at request time, and the pictures of the
+     stores and of the native projects with `mix colony.icons`. The repository has no PNG
+     file of an icon. The PNG files have no alpha: the App Store refuses an icon with
+     alpha.
+278. **The service worker** gets each file of the page from the network first, and keeps a
+     copy. With no network, it gives the copy. It does not touch the socket: the ticks and
+     the messages never go through it. A page with no network shows "No network.".
+279. **The native projects are not in the repository.** `app/` has the package of
+     Capacitor, its config and `prepare.mjs`. Each run of a workflow makes the projects
+     with `npx cap add`, then `prepare.mjs native` and `mix colony.icons --native` change
+     them: the version, the build number, the color and the pictures of the icon. Thus the
+     repository has no generated files, and the projects are always those of the current
+     Capacitor.
+280. **The SHA-256 of Gradle.** The wrapper of the Android project gets Gradle from the
+     network. `prepare.mjs` writes its SHA-256 (`distributionSha256Sum`) into the wrapper,
+     as CONTRIBUTING.md asks.
+281. **The app ID** is `com.sntran.colony`, in `app/app.config.json`.
+282. **No network.** The page asks the Network plugin of Capacitor, or the browser
+     (`navigator.onLine`). That is only a hint: the Android emulator says "no network" at
+     each start while the socket is open. The first build of the app showed "No network",
+     loaded the page again when the plugin said "connected", and did that again and again.
+     Now the page shows "No network" only when the messages stop and the phone says that it
+     has no network. It does not load again: the socket connects again by itself each
+     second, and the sign or the screen goes. Before the first connection, the screen "The
+     game server does not answer" shows after 5 seconds, not at the first error. The
+     simulator of iOS cannot turn its network off: its third screenshot is "The game server
+     does not answer", after the workflow stops the server for 36 seconds.
+283. **`PLAY_AFTER`** in `priv/static/js/config.js` is 0. Only the test builds of the
+     workflows set it (12 seconds): the app taps "Play" by itself, for the screenshot of the
+     game. The emulator draws with software: the page loads in about 6 seconds.
+284. **The secrets of the workflows.** The two workflows of the apps read the signing keys
+     from the secrets of the repository, only in the step that signs. With no keys they
+     skip that step. Their token can still only read the repository. I changed
+     CONTRIBUTING.md for this.
+285. **The iPad.** The iOS app of Capacitor works on an iPhone and an iPad. Thus the App
+     Store asks for pictures of the iPad too (docs/store.md).
+286. **The page while it loads.** The body of `index.html` starts with the class
+     `loading`: the key help and the controls do not show until the code of the page runs.
+     The first build of the app showed the key help (W A S D) on the phone while it
+     loaded.

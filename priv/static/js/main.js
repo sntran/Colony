@@ -129,7 +129,6 @@ const net = new Net(look, {
   connection(open) {
     if (open && !socketOpen) everOpen = true;
     if (!open && socketOpen) closedAt = performance.now();
-    if (!open && !everOpen && !onlyLook) shell.setConnection("noAnswer");
     socketOpen = open;
     $("status").hidden = open && world.ready;
   },
@@ -155,6 +154,8 @@ const shell = new Shell({
 });
 if (onlyLook) look = true;
 else shell.showTitle(lastName());
+// The page starts with the class "loading" (index.html): no controls show while it loads.
+document.body.classList.remove("loading");
 // Only in a build for the screenshots of a workflow: "Play" by itself.
 if (PLAY_AFTER > 0 && !onlyLook) setTimeout(startPlay, PLAY_AFTER * 1000);
 
@@ -175,15 +176,18 @@ function startPlay() {
 }
 
 // No message for 1.5 seconds: the world is dim and the sign "Connecting" shows. After 30
-// seconds: the screen "The game server does not answer". A player gets a tick each 0.1
-// seconds; a page that only looks gets ticks only while a person plays, thus for it only
-// the connection counts.
+// seconds (5 seconds before the first connection): the screen "The game server does not
+// answer". If the phone also says that it has no network, the screen "No network" shows
+// in place of the sign. A player gets a tick each 0.1 seconds; a page that only looks gets
+// ticks only while a person plays, thus for it only the socket counts. When the messages
+// come again, the sign and the screen go.
 function watchConnection(now) {
-  if (shell.reason || shell.state === "noNetwork") return;
+  if (shell.reason) return;
   let gone = socketOpen ? 0 : now - closedAt;
   if (socketOpen && !look && net.ready) gone = now - lastMessage;
-  if (shell.state === "noAnswer" && !everOpen) return;
-  shell.setConnection(gone > 30000 ? "noAnswer" : gone > 1500 ? "connecting" : "ok");
+  let state = gone > (everOpen ? 30000 : 5000) ? "noAnswer" : gone > 1500 ? "connecting" : "ok";
+  if (state !== "ok" && shell.offline) state = "noNetwork";
+  shell.setConnection(state);
 }
 
 player = new Player(world, guide, {

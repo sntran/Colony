@@ -2,7 +2,10 @@
 //
 //     node test/play/run.mjs [slow] [carry] [names] [longstory]
 //     node test/play/run.mjs [deadscreen] [bodies] [two] [longworld] [shots]
+//     node test/play/run.mjs [newperson] [lost] [offline] [slowphone]
 //
+// The last line has the new tests of plan 0007, section 5.3. The pictures go to SHOTS
+// (docs/playtests/0007).
 // The first line has the tests of plan 0005. With no name, the tests of plan 0005 run.
 // Each test starts the server with a new world and stops it. Stop your server first: the
 // tests use port 4000. The fast players with no browser are test/play/fast.mjs.
@@ -19,7 +22,7 @@ import { launch, open, playNew } from "./browser.mjs";
 import { run as crowd } from "./crowd.mjs";
 
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), "../..");
-const SHOTS = path.join(root, process.env.SHOTS || "docs/playtests/0006");
+const SHOTS = path.join(root, process.env.SHOTS || "docs/playtests/0007");
 mkdirSync(SHOTS, { recursive: true });
 const SEEDS = (process.env.SEEDS || "2027,11,42").split(",").map(Number);
 
@@ -28,6 +31,18 @@ export function foodTakes(log) {
   const takes = { guide: 0, stand: 0 };
   for (const match of log.matchAll(/food take: tick \d+, player \d+, reason (guide|stand)/g)) takes[match[1]]++;
   return takes;
+}
+
+// The "stand" takes of all the players in the log of the server, each with the time since
+// the crossing before it, in seconds (null: no crossing before it). 10 ticks each second.
+export function standTakes(log) {
+  const crossings = [...log.matchAll(/crossing: tick (\d+), river (\d+)/g)].map((m) => Number(m[1]));
+  return [...log.matchAll(/food take: tick (\d+), player (\d+), reason stand/g)].map((m) => {
+    const tick = Number(m[1]);
+    const before = crossings.filter((t) => t <= tick);
+    const after = before.length > 0 ? (tick - Math.max(...before)) / 10 : null;
+    return { tick, player: Number(m[2]), after };
+  });
 }
 
 const results = [];
@@ -64,7 +79,7 @@ async function frameTime(session, ground = false) {
     world.hideFree = false;
     world.storyLimit = Infinity;
     times.sort((a, b) => a - b);
-    return { median: Number(times[60].toFixed(1)), p90: Number(times[108].toFixed(1)), parts: renderer.partsDrawn, all: renderer.parts.length, bodies: world.bodyCount };
+    return { median: Number(times[60].toFixed(1)), p90: Number(times[108].toFixed(1)), p95: Number(times[114].toFixed(1)), parts: renderer.partsDrawn, all: renderer.parts.length, bodies: world.bodyCount };
   }, ground);
 }
 
@@ -226,6 +241,14 @@ const tests = {
         const mine = server.log().split("\n").filter((line) => line.includes(`food take:`) && line.includes(`player ${you},`));
         console.log(`  seed ${seed}: the food takes of the slow player (player ${you}) in the log of the server: ${mine.map((line) => line.replace(/^.*food take: /, "")).join("; ")}`);
         console.log(`  seed ${seed}: ${final.locks} locks, ${final.stage - 1} crossings, ${food} food at the nest, first food ${firstFood === null ? "none" : firstFood.toFixed(0) + " s"}, crossings ${JSON.stringify(crossings)}, food taken ${taken} times, ${unwanted} with no guide to the pile, the reasons of the server ${JSON.stringify(takes)}, ${across} looks with the body on a pile and no food, the longest time with no lock and 5 spare bodies or more ${gap.longest.toFixed(1)} s (at ${gap.at} s), with the stick pushing ${session.held.seconds} s at ${JSON.stringify(session.held.at)}, the longest time that the stick pushed to an open cell or a pile and the body stayed in 0.5 cells ${session.stuck.seconds} s at ${JSON.stringify(session.stuck.at)}, the held body went along the way ${final.helds} times, the longest time with no guide and no bright button ${session.longestIdle.toFixed(1)} s`);
+        // Plan 0007, 4.2: no "stand" take in the 3 seconds after a crossing. A take later
+        // than 10 seconds after the crossing has no crossing near it.
+        const stands = standTakes(server.log());
+        console.log(`  seed ${seed}: the "stand" takes of all the players: ${stands.length === 0 ? "none" : stands.map((t) => `tick ${t.tick}, player ${t.player}, ${t.after === null ? "no crossing before it" : `${t.after.toFixed(1)} s after a crossing`}`).join("; ")}`);
+        const early = stands.filter((t) => t.after !== null && t.after < 3);
+        check("slow", `seed ${seed}: no "stand" take in the 3 seconds after a crossing`, early.length === 0, `${early.length} of ${stands.length}`);
+        const far = stands.filter((t) => t.after === null || t.after > 10);
+        if (far.length > 0) console.log(`  seed ${seed}: "stand" takes with no crossing near them: ${far.map((t) => `tick ${t.tick}, player ${t.player}`).join("; ")}`);
         check("slow", `seed ${seed}: the body never takes food while the guide does not show the pile`, unwanted === 0, `${unwanted} of ${taken}`);
         check("slow", `seed ${seed}: after the first crossing, never more than 20 s with no lock while the colony has 5 spare bodies or more`, crossings.length > 0 && gap.longest <= 20, `${gap.longest.toFixed(1)} s`);
         check("slow", `seed ${seed}: the page has no error`, session.errors.length === 0, session.errors.slice(0, 2).join(" | "));
@@ -795,6 +818,185 @@ const tests = {
     } finally {
       await browser2.close();
       await server2.stop();
+    }
+  },
+
+  // Plan 0007, play test 3: a new person. The title screen shows; the person taps "Play".
+  // The first lock must come 15 seconds or less after the tap. A first run makes the
+  // pictures 0, 2, 5 and 10 seconds after the tap. Then one run for each seed with no
+  // pictures measures the time.
+  async newperson() {
+    for (const [index, seed] of [SEEDS[0], ...SEEDS].entries()) {
+      const pictures = index === 0;
+      const server = await startServer({ helpers: 2, seed });
+      const browser = await launch();
+      try {
+        const session = await open(browser, "", false);
+        await session.page.waitForFunction(() => window.colony && window.colony.world.ready && !document.getElementById("title").hidden, null, { timeout: 30000 });
+        const title = await session.page.evaluate(() => ({ name: document.getElementById("titleName").textContent, goal: document.getElementById("titleGoal").textContent, play: document.getElementById("play").textContent }));
+        if (pictures) {
+          await sleep(2000);
+          await session.shot(path.join(SHOTS, "newperson-title.jpg"));
+          await session.page.evaluate(() => (window.colony.renderer.scale = 2));
+        }
+        await session.tapOn("play");
+        const tapped = Date.now();
+        const marks = [0, 2, 5, 10];
+        let first = null;
+        await playNew(session, {
+          limit: 30,
+          seed,
+          done: (state, seconds) => (pictures ? seconds >= 10.5 : state.locks > 0),
+          each: async (state, seconds) => {
+            if (state.locks > 0 && first === null) first = (Date.now() - tapped) / 1000;
+            while (pictures && marks.length > 0 && seconds >= marks[0]) {
+              const mark = marks.shift();
+              await session.page.screenshot({ path: path.join(SHOTS, `newperson-${String(mark).padStart(2, "0")}s.jpg`), type: "jpeg", quality: 82 });
+            }
+          },
+        });
+        if (pictures) {
+          console.log(`  the title: ${JSON.stringify(title)}; pictures at 0, 2, 5 and 10 s after the tap (with the pictures, the first lock after ${first === null ? "none" : first.toFixed(1) + " s"})`);
+          check("newperson", "the title screen shows the name, the goal and Play", title.name === "Colony" && /Your body is the bridge/.test(title.goal) && title.play === "Play", JSON.stringify(title));
+        } else {
+          console.log(`  seed ${seed}: the first lock ${first === null ? "none in 30 s" : `${first.toFixed(1)} s after the tap`}`);
+          check("newperson", `seed ${seed}: the first lock 15 s or less after the tap on Play`, first !== null && first <= 15, first === null ? "none" : `${first.toFixed(1)} s`);
+        }
+        check("newperson", `${pictures ? "pictures" : `seed ${seed}`}: the page has no error`, session.errors.length === 0, session.errors.slice(0, 2).join(" | "));
+      } finally {
+        await browser.close();
+        await server.stop();
+      }
+    }
+  },
+
+  // Plan 0007, play test 4: a lost connection. The server stops for 10 seconds: the sign
+  // "Connecting" shows in 2 seconds or less, and it goes 2 seconds or less after the server
+  // answers again. Then the server stops for 40 seconds: the screen "The game server does
+  // not answer" shows, and "Try again" brings the person back into the game.
+  async lost() {
+    const save = path.join(root, "tmp/play-world-lost.bin");
+    let server = await startServer({ helpers: 2, seed: SEEDS[0], save });
+    const browser = await launch();
+    try {
+      const session = await open(browser);
+      await playNew(session, { limit: 8, seed: 1, done: () => false });
+      const name = (await session.state()).name;
+      const look = () => session.page.evaluate(() => ({ connecting: !document.getElementById("connecting").hidden, screen: document.getElementById("screen").hidden ? null : document.getElementById("screenText").textContent, dim: document.body.classList.contains("offline") }));
+      const until = async (test, limit) => {
+        const start = Date.now();
+        while (Date.now() - start < limit) {
+          const now = await look();
+          if (test(now)) return { seconds: (Date.now() - start) / 1000, look: now };
+          await sleep(100);
+        }
+        return { seconds: null, look: await look() };
+      };
+
+      // 10 seconds. The time counts from the start of the stop of the server.
+      const stopping = server.stop();
+      const shown = await until((now) => now.connecting && now.dim, 5000);
+      await stopping;
+      await session.shot(path.join(SHOTS, "lost-connecting.jpg"));
+      await sleep(Math.max(0, 10000 - (shown.seconds || 5) * 1000 - 1000));
+      server = await startServer({ helpers: 2, seed: SEEDS[0], save, keep: true });
+      const gone = await until((now) => !now.connecting && !now.dim && now.screen === null, 10000);
+      console.log(`  10 s: "Connecting" after ${shown.seconds} s, gone ${gone.seconds} s after the server answered`);
+      check("lost", "the server stops: the sign Connecting shows in 2 s or less, and the world is dim", shown.seconds !== null && shown.seconds <= 2, `${shown.seconds} s`);
+      check("lost", "the server is back: the sign goes in 2 s or less", gone.seconds !== null && gone.seconds <= 2, `${gone.seconds} s`);
+      await playNew(session, { limit: 5, seed: 2, done: () => false });
+
+      // 40 seconds.
+      const stopped = Date.now();
+      const stopping2 = server.stop();
+      const screen = await until((now) => now.screen !== null, 38000);
+      await stopping2;
+      await session.shot(path.join(SHOTS, "lost-no-answer.jpg"));
+      await sleep(Math.max(0, 40000 - (Date.now() - stopped)));
+      server = await startServer({ helpers: 2, seed: SEEDS[0], save, keep: true });
+      const still = (await look()).screen !== null;
+      if (still) await session.tapOn("screenTry");
+      await session.page.waitForFunction(() => window.colony && window.colony.world.ready, null, { timeout: 30000 });
+      await sleep(1500);
+      const titled = await session.page.evaluate(() => !document.getElementById("title").hidden);
+      const playText = await session.page.evaluate(() => document.getElementById("play").textContent);
+      if (titled) await session.tapOn("play");
+      await session.page.waitForFunction(() => window.colony.world.me.alive && window.colony.net.look === false, null, { timeout: 20000 });
+      const back = await session.state();
+      console.log(`  40 s: the screen "${screen.look.screen}" after ${screen.seconds} s; at the start of the server the screen ${still ? "was there, and the test tapped Try again" : "was not there: the page connected by itself"}; then the title "${playText}", and the body of ${back.name} (before: ${name})`);
+      check("lost", "the server stops for 40 s: the screen The game server does not answer shows", screen.seconds !== null && /does not answer/.test(screen.look.screen), `after ${screen.seconds} s`);
+      check("lost", "Try again brings the same person back into the game", back.name === name, `${back.name}`);
+      check("lost", "the page has no error", session.errors.length === 0, session.errors.slice(0, 2).join(" | "));
+    } finally {
+      await browser.close();
+      await server.stop();
+    }
+  },
+
+  // Plan 0007, play test 5: no network at the start. The person opened the game one time
+  // before (the service worker keeps the files). With no network, the page shows the screen
+  // of the connection. Then the network comes back, the person taps "Try again", and the
+  // game starts.
+  async offline() {
+    const server = await startServer({ helpers: 2, seed: SEEDS[0] });
+    const browser = await launch();
+    try {
+      let session = await open(browser);
+      await session.page.waitForFunction(() => navigator.serviceWorker.controller !== null, null, { timeout: 20000 });
+      const context = session.context;
+      await session.page.close();
+      await context.setOffline(true);
+      const page = await context.newPage();
+      const errors = [];
+      page.on("pageerror", (error) => errors.push(error.message));
+      await page.goto(`${process.env.COLONY_URL || "http://localhost:4000/"}?scale=0.5`).catch((error) => errors.push(error.message));
+      const shown = await page.waitForFunction(() => !document.getElementById("screen").hidden, null, { timeout: 15000 }).then(() => true, () => false);
+      const text = shown ? await page.evaluate(() => document.getElementById("screenText").textContent) : null;
+      if (shown) await page.screenshot({ path: path.join(SHOTS, "offline-start.jpg"), type: "jpeg", quality: 82 });
+      await context.setOffline(false);
+      const still = await page.evaluate(() => !document.getElementById("screen").hidden);
+      if (still) await page.click("#screenTry");
+      await page.waitForFunction(() => window.colony && window.colony.world.ready && !document.getElementById("title").hidden, null, { timeout: 30000 });
+      await page.click("#play");
+      const played = await page.waitForFunction(() => window.colony.world.me.alive && window.colony.net.look === false, null, { timeout: 20000 }).then(() => true, () => false);
+      console.log(`  with no network: the page ${shown ? `shows "${text}"` : "shows no screen"}; with the network: ${still ? "the test tapped Try again" : "the screen went by itself"}; the game ${played ? "started" : "did not start"}`);
+      check("offline", "no network at the start: the page shows the screen of the connection with Try again", shown && /network|answer/.test(text), `${text}`);
+      check("offline", "the network comes back: Try again starts the game", played);
+      check("offline", "the page has no error", errors.length === 0, errors.slice(0, 2).join(" | "));
+    } finally {
+      await browser.close();
+      await server.stop();
+    }
+  },
+
+  // Plan 0007, play test 6: a slow phone. The processor of the browser is 4 times slower,
+  // the screen is 390 x 844, and 19 fast clients with no browser play in the same world.
+  // The frame time is measured three times while the person plays. The target: a median
+  // of 33 ms or less.
+  async slowphone() {
+    const server = await startServer({ helpers: 0, seed: SEEDS[0] });
+    const browser = await launch();
+    try {
+      const session = await open(browser);
+      const cdp = await session.context.newCDPSession(session.page);
+      await cdp.send("Emulation.setCPUThrottlingRate", { rate: 4 });
+      const fast = crowd(19, 2.5, () => {});
+      const samples = [];
+      for (let i = 0; i < 3; i++) {
+        await playNew(session, { limit: 30, seed: 3 + i, done: () => false });
+        const players = await session.page.evaluate(() => window.colony.world.names.size);
+        samples.push({ ...(await frameTime(session)), players });
+      }
+      await cdp.send("Emulation.setCPUThrottlingRate", { rate: 1 });
+      await session.shot(path.join(SHOTS, "slowphone.jpg"));
+      await fast;
+      const medians = samples.map((sample) => sample.median).sort((a, b) => a - b);
+      console.log(`  the processor 4 times slower, 390 x 844, 20 players: ${samples.map((sample) => `median ${sample.median} ms, 95th percentile ${sample.p95} ms (${sample.players} names, ${sample.parts} of ${sample.all} parts)`).join("; ")}`);
+      check("slowphone", "the median frame time is 33 ms or less", medians[1] <= 33, `${medians[1]} ms`);
+      check("slowphone", "the page has no error", session.errors.length === 0, session.errors.slice(0, 2).join(" | "));
+    } finally {
+      await browser.close();
+      await server.stop();
     }
   },
 };

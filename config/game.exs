@@ -115,6 +115,9 @@ config :colony, :game,
   joins_per_minute: 10,
   # A claim of an open cell ends after this many seconds (plan 0007, 4.1).
   claim_seconds: 8,
+  # The most searches on foot for the claims in one tick. The other players keep the answer
+  # of their guide from a tick before (docs/decisions.md).
+  claim_searches: 6,
 
   # The first body of a bridge locks this many columns or less from the column of the pile.
   # With no bridge, the spare bodies wait at the edge of the land, below these cells.

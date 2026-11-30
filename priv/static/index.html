@@ -159,6 +159,8 @@
   #keys .sign { width: 18px; height: 18px; margin-right: 10px; }
   #keys .sign:last-child { width: 30px; margin-right: 0; }
   body.keys #zone, body.keys #lock { display: none; }
+  /* While the code of the page loads: only the sign of the wait. */
+  body.loading #keys, body.loading #zone, body.loading #lock { display: none; }
   body.touch #keys { display: none; }
   body.look #zone, body.look #lock, body.look #keys, body.look #me, body.look #you, body.look #arrow { display: none; }
 
@@ -187,7 +189,7 @@
   #storyNames li.me { font-weight: 700; color: #ffe08a; }
 </style>
 </head>
-<body class="keys">
+<body class="keys loading">
 <canvas id="view"></canvas>
 <div id="labels"></div>
 <div id="you" hidden></div>

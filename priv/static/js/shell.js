@@ -212,20 +212,23 @@ export class Shell {
     setTimeout(() => URL.revokeObjectURL(link.href), 5000);
   }
 
-  // With no network, the app shows the screen "No network". It goes when the network
-  // comes back: then the page loads again.
+  // The network of the phone, from the Network plugin of the app or from the browser.
+  // It is only a hint: an emulator can say "no network" while the socket is open. The page
+  // shows "No network" only while no message comes (watchConnection in main.js). When the
+  // network comes back, the socket connects again by itself.
   watchNetwork() {
+    this.offline = false;
     const network = plugin("Network");
     const set = (connected) => {
-      if (!connected) this.setConnection("noNetwork");
-      else if (this.state === "noNetwork") location.reload();
+      this.offline = !connected;
     };
     if (network) {
       network.getStatus().then((status) => set(status.connected)).catch(() => {});
       network.addListener("networkStatusChange", (status) => set(status.connected));
     } else {
-      if (navigator.onLine === false) set(false);
+      set(navigator.onLine !== false);
       window.addEventListener("offline", () => set(false));
+      window.addEventListener("online", () => set(true));
     }
   }
 }

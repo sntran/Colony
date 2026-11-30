@@ -282,6 +282,11 @@ defmodule Colony.Server do
       send(pid, {:you, message})
     end
 
+    # One line for each crossing: the play tests compare the ticks of the food takes with it.
+    if world.stage != state.world.stage do
+      Logger.info("crossing: tick #{world.tick}, river #{world.stage - 1}")
+    end
+
     # One line for each food take of a player: the play tests count the reasons.
     for {id, reason, spare} <- Enum.reverse(events.food_takes) do
       Logger.info("food take: tick #{world.tick}, player #{id}, reason #{reason}, spare #{spare}")

@@ -62,7 +62,7 @@ jobs:
         working-directory: app
         run: |
           npm ci --no-audit --no-fund
-          node prepare.mjs web --server http://10.0.2.2:4000 --play-after 6
+          node prepare.mjs web --server http://10.0.2.2:4000 --play-after 12
           npx cap add android
           node prepare.mjs native
       - name: Make the icons and the first screens
@@ -76,6 +76,7 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
       - name: Start the app on the emulator and make the screenshots
+        timeout-minutes: 30
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
           api-level: 35

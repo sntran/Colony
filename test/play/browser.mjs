@@ -19,9 +19,11 @@ export function launch() {
 }
 
 // Opens the game at phone size. `query` is added to the address, for example "&story=1".
-// `before` is a function that runs in the page before the code of the page.
-export async function open(browser, query = "", wait = true, before = null) {
-  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true, acceptDownloads: true });
+// `before` is a function that runs in the page before the code of the page. `device` is
+// the size of the screen and its pixels for each point (the store pictures use other
+// sizes). The stick is near the bottom left corner of each screen.
+export async function open(browser, query = "", wait = true, before = null, device = { width: 390, height: 844, scale: 2 }) {
+  const context = await browser.newContext({ viewport: { width: device.width, height: device.height }, deviceScaleFactor: device.scale, hasTouch: true, isMobile: true, acceptDownloads: true });
   const page = await context.newPage();
   if (before) await page.addInitScript(before);
   const errors = [];
@@ -65,13 +67,14 @@ export async function open(browser, query = "", wait = true, before = null) {
       held = false;
       return;
     }
+    const base = { x: STICK.x, y: device.height - (844 - STICK.y) };
     if (!held) {
-      await touch.down(1, STICK.x, STICK.y);
+      await touch.down(1, base.x, base.y);
       held = true;
     }
-    await touch.move(1, STICK.x + x * STICK.radius, STICK.y - y * STICK.radius);
+    await touch.move(1, base.x + x * STICK.radius, base.y - y * STICK.radius);
   };
-  const tapLock = () => touch.tap(2, LOCK.x, LOCK.y);
+  const tapLock = () => (device.width === 390 && device.height === 844 ? touch.tap(2, LOCK.x, LOCK.y) : tapOn("lock"));
   // A tap on the middle of an element of the page.
   const tapOn = async (id) => {
     const at = await page.evaluate((name) => {
